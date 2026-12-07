@@ -1,0 +1,15 @@
+[Unit]
+Description=PrismSwitch experimental native RAM to system handoff
+AssertPathExists=/etc/initrd-release
+ConditionKernelCommandLine=prismswitch.ram=1
+ConditionPathExists=/run/prismswitch/ram-handoff-request
+# A fresh guard is active even after a long, acknowledged RAM session.
+Requires=prismswitch-ram-trial.timer
+Conflicts=prismswitch-ram-ready.service
+After=prismswitch-instant.service prismswitch-ram-ready.service prismswitch-ram-trial.timer
+OnFailure=prismswitch-ram-auto-recovery.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/prismswitch instant-ram-handoff
+TimeoutStartSec=180s

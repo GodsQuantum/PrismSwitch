@@ -1,0 +1,16 @@
+[Unit]
+Description=Return from unacknowledged PrismSwitch root transition trial
+DefaultDependencies=no
+ConditionKernelCommandLine=prismswitch.ram=1
+ConditionKernelCommandLine=prismswitch.ram_trial=1
+ConditionPathExists=!/etc/initrd-release
+IgnoreOnIsolate=yes
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/echo PrismSwitch post-root trial unacknowledged; returning to disk default
+ExecStart=/usr/bin/systemctl --no-block reboot
+StandardOutput=journal+console
+TimeoutStartSec=15s

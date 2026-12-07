@@ -1,0 +1,43 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Bounded one-shot readiness acknowledgement. No polling daemon, source
+# connection requirement, recorded microphone content or storage writes.
+set -Eeuo pipefail
+export LC_ALL=C PATH=/usr/local/bin:/usr/bin
+trap 'echo PrismSwitch RAM readiness failed at line $LINENO >&2' ERR
+[[ -f /etc/initrd-release && $(id -u) == 0 ]]
+grep -qwF prismswitch.ram=1 /proc/cmdline
+grep -qwF prismswitch.ram_auto=1 /proc/cmdline
+grep -qwF prismswitch.ram_trial=1 /proc/cmdline
+# The hardware controller invokes this only after its transaction and
+# evdev arming. NetworkManager's native wait covers late associations.
+nm-online -q -t 45
+for unit in prismswitch-instant.service NetworkManager.service sshd.service ufw.service prismswitch-thermal-check.service; do
+    systemctl is-active --quiet "$unit"
+done
+test "$(cat /run/prismswitch-display-mode)" = on
+test -f /run/prismswitch/instant-owned.json
+test "$(wc -l </proc/swaps)" = 1
+case "$(findmnt -n -o FSTYPE --mountpoint /)" in
+    rootfs|ramfs|tmpfs) ;;
+    *) exit 1 ;;
+esac
+if findmnt -rn -t btrfs,ext4,xfs,vfat; then exit 1; fi
+iptables -S INPUT | grep -Fx -- '-P INPUT DROP' >/dev/null
+ip6tables -S INPUT | grep -Fx -- '-P INPUT DROP' >/dev/null
+# Pairing metadata comes from the root-owned local build plan, never the
+# network. Require the existing audio manager, not an actual capture.
+mapfile -t plan </etc/prismswitch/ram-build.conf
+[[ ${#plan[@]} == 9 || ${#plan[@]} == 8 ]]
+user=${plan[5]}
+uid=${plan[6]}
+[[ $user =~ ^[a-z_][a-z0-9_-]*$ && $uid =~ ^[0-9]+$ && $uid != 0 ]]
+test "$(id -u "$user")" = "$uid"
+systemctl is-active --quiet "user@$uid.service"
+source=$(runuser -u "$user" -- env XDG_RUNTIME_DIR="/run/user/$uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" pactl get-default-source)
+[[ -n $source && $source != *.monitor ]]
+# Do not cancel a recovery transaction already in progress.
+systemctl is-active --quiet prismswitch-ram-trial.timer
+[[ $(systemctl show -p ActiveState --value prismswitch-ram-trial.service) == inactive ]]
+systemctl stop prismswitch-ram-trial.timer
+echo PRISM_RAM_MONITOR_READY_ACK

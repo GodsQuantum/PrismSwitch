@@ -1,0 +1,15 @@
+[Unit]
+Description=Select qualified PrismSwitch RAM monitor for the next clean boot
+ConditionPathExists=!/etc/initrd-release
+ConditionPathExists=/etc/prismswitch/ram-next.conf
+RequiresMountsFor=/boot
+After=prismswitch-ram-postroot-ready.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+EnvironmentFile=/etc/prismswitch/ram-next.conf
+ExecStart=/usr/bin/true
+ExecStop=/usr/bin/flock -w 10 /run/lock/boot-partition.lock /usr/bin/python3 -B /usr/local/libexec/prismswitch/prismswitch-ram-trial.py --arm-next --image ${RAM_IMAGE} --sha256 ${RAM_SHA256}
+TimeoutStopSec=45s
+[Install]
+WantedBy=graphical.target prismswitch-instant.target

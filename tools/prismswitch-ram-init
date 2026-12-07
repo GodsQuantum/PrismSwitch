@@ -1,0 +1,209 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# PID 1 of the opt-in, one-shot RAM appliance. The image contains no
+# installed identity. Import only the required native configuration
+# locally into volatile memory before systemd or a listener starts.
+set -Eeuo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin LC_ALL=C
+umask 077
+stage=preflight
+disk_mount=/run/prismswitch-provision
+mounted=0
+fail() {
+    local rc=$?
+    trap - ERR EXIT
+    echo "PrismSwitch RAM: provisioning failed at $stage; returning to disk boot" >&2
+    if [[ $mounted == 1 ]]; then umount "$disk_mount" || :; fi
+    timeout -k 2s 20s /usr/lib/prismswitch/ram-status "$stage" "$rc" || :
+    # This image is only supported as a one-shot entry while the normal
+    # disk monitor remains the configured default.
+    exec /usr/bin/busybox reboot -f
+}
+[[ $$ == 1 ]] || { echo 'RAM init must be PID 1' >&2; exit 1; }
+trap fail ERR
+mkdir -p /proc /sys /dev /run
+mountpoint -q /proc || mount -t proc proc /proc
+mountpoint -q /sys || mount -t sysfs sysfs /sys
+mountpoint -q /dev || mount -t devtmpfs devtmpfs /dev
+mountpoint -q /run || mount -t tmpfs -o mode=0755,nosuid,nodev tmpfs /run
+[[ $(findmnt -n -o FSTYPE --mountpoint /) =~ ^(rootfs|ramfs|tmpfs)$ ]]
+[[ -f /etc/initrd-release ]]
+mapfile -t plan < /etc/prismswitch/ram-build.conf
+[[ ${#plan[@]} == 9 ]]
+model=${plan[0]} kernel=${plan[1]} uuid=${plan[2]}
+rootvol=${plan[3]} homevol=${plan[4]} user=${plan[5]} uid=${plan[6]} gid=${plan[7]} os_id=${plan[8]}
+[[ $os_id =~ ^[a-z0-9][a-z0-9_-]{0,63}$ ]]
+[[ $model == iMac11,1 && $(cat /sys/class/dmi/id/product_name) == "$model" ]]
+[[ $(uname -r) == "$kernel" && $kernel =~ ^[a-zA-Z0-9._+-]+$ ]]
+[[ $uuid =~ ^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$ ]]
+[[ $rootvol =~ ^/@[a-zA-Z0-9._-]*$ && $homevol =~ ^/@[a-zA-Z0-9._-]*$ && $rootvol != "$homevol" ]]
+[[ $user =~ ^[a-z_][a-z0-9_-]*$ && $uid =~ ^[1-9][0-9]*$ && $gid =~ ^[1-9][0-9]*$ ]]
+read -ra args < /proc/cmdline
+root_count=0 ram_count=0 rd_count=0 normal_count=0
+for arg in "${args[@]}"; do
+    case "$arg" in
+        root=*) [[ $arg == "root=UUID=$uuid" ]]; ((root_count+=1));;
+        prismswitch.ram=*) [[ $arg == prismswitch.ram=1 ]]; ((ram_count+=1));;
+        rd.systemd.unit=*) [[ $arg == rd.systemd.unit=prismswitch-ram.target ]]; ((rd_count+=1));;
+        systemd.unit=*) [[ $arg == systemd.unit=graphical.target ]]; ((normal_count+=1));;
+        prismswitch.instant=*) false;;
+    esac
+done
+[[ $root_count == 1 && $ram_count == 1 && $rd_count == 1 && $normal_count -le 1 ]]
+
+stage=discover-root
+# Cold boot only. No recurring probe once the monitor is armed.
+modprobe -q ahci
+modprobe -q sd_mod
+modprobe -q btrfs
+devices=()
+for ((i=0;i<20;i++)); do
+    # /dev/fd is not available before the native udev/tmpfiles phase.
+    # Avoid process substitution and distinguish an empty result.
+    if found=$(timeout --kill-after=1s 3s blkid -c /dev/null -t "UUID=$uuid" -o device); then
+        [[ -n $found ]]
+        mapfile -t devices <<< "$found"
+        break
+    fi
+    sleep 1
+done
+[[ ${#devices[@]} == 1 && -b ${devices[0]} ]]
+device=${devices[0]}
+# Never provision authentication or firewall policy from a stale tree
+# view after a crash. A pending Btrfs tree log needs normal recovery.
+# All readable superblock mirrors must report no pending log.
+stage=clean-superblocks
+timeout --kill-after=2s 15s btrfs inspect-internal dump-super -a "$device" | awk '
+    $1=="log_root" { n++; if ($2!="0") bad=1 }
+    END { exit (n==0 || bad) }
+'
+stage=discover-root
+mkdir -m 700 "$disk_mount"
+# Btrfs can replay a tree log even with ro. Explicitly prohibit it.
+# Use the top-level only to read the two already qualified subvolumes.
+mount -t btrfs -o ro,rescue=nologreplay,skip_balance,subvolid=5 "$device" "$disk_mount"
+mounted=1
+[[ $(findmnt -n -o UUID --mountpoint "$disk_mount") == "$uuid" ]]
+[[ $(findmnt -n -o FSROOT --mountpoint "$disk_mount") == / ]]
+[[ ,$(findmnt -n -o OPTIONS --mountpoint "$disk_mount"), == *,ro,* ]]
+osroot="$disk_mount$rootvol"
+home="$disk_mount$homevol/$user"
+[[ -d $osroot && ! -L $osroot && -d $home && ! -L $home ]]
+[[ -d "$osroot/usr/lib/modules/$kernel" ]]
+# Match the build's authoritative distribution identity, never source
+# os-release as shell or follow an absolute link outside the mounted root.
+release="$osroot/etc/os-release"
+if [[ ! -e $release && ! -L $release ]]; then release="$osroot/usr/lib/os-release"; fi
+release=$(realpath -e -- "$release")
+[[ $release == "$osroot/"* && -f $release ]]
+awk -v expected="$os_id" '
+    /^ID=/ {
+        n++; v=substr($0,4)
+        if ((substr(v,1,1)=="\"" && substr(v,length(v),1)=="\"") ||
+            (substr(v,1,1)==sprintf("%c",39) && substr(v,length(v),1)==sprintf("%c",39)))
+            v=substr(v,2,length(v)-2)
+        if (v!=expected) bad=1
+    }
+    END { exit (n!=1 || bad) }
+' "$release"
+[[ $(stat -c '%u:%g' "$home") == "$uid:$gid" ]]
+# A persistent PAM failure database would require a separate persistence
+# policy. Do not silently downgrade it to volatile state.
+if [[ -f "$osroot/etc/security/faillock.conf" ]]; then
+    awk -F= '
+      /^[[:space:]]*dir[[:space:]]*=/ {
+        v=$2; sub(/#.*/, "", v); gsub(/[[:space:]]/, "", v);
+        if (v!="/run/faillock" && v!="/var/run/faillock") exit 1
+      }' "$osroot/etc/security/faillock.conf"
+fi
+
+stage=identity-and-policy
+# Never log or export the contents. These paths are read from the local
+# installation into the initramfs root only, with their original modes.
+copy_local() {
+    local rel=$1 src="$osroot/$1" dst="/$1"
+    [[ -e $src || -L $src ]] || return 1
+    mkdir -p "${dst%/*}"
+    cp -aT --remove-destination -- "$src" "$dst"
+}
+optional_local() {
+    if [[ -e "$osroot/$1" || -L "$osroot/$1" ]]; then copy_local "$1"; fi
+}
+for rel in etc/passwd etc/group etc/shadow etc/gshadow etc/nsswitch.conf \
+           etc/hostname etc/machine-id etc/hosts etc/shells etc/pam.d \
+           etc/security etc/sudoers etc/sudoers.d etc/ssh/sshd_config \
+           etc/ssh/sshd_config.d etc/NetworkManager/NetworkManager.conf \
+           etc/ufw etc/default/ufw etc/prismswitch/config.json \
+           etc/prismswitch/instant.json; do
+    copy_local "$rel"
+done
+for rel in etc/login.defs etc/sysctl.d etc/zsh etc/profile etc/resolv.conf \
+           etc/NetworkManager/conf.d etc/systemd/logind.conf etc/systemd/logind.conf.d \
+           etc/systemd/resolved.conf etc/systemd/resolved.conf.d \
+           etc/asound.conf etc/alsa var/lib/alsa/asound.state \
+           var/lib/NetworkManager/secret_key; do
+    optional_local "$rel"
+done
+[[ $(stat -c %u /etc/shadow) == 0 && $(stat -c %a /etc/shadow) =~ ^(400|600)$ ]]
+grep -Eq '^[0-9a-f]{32}$' /etc/machine-id
+[[ $(id -u "$user") == "$uid" && $(id -g "$user") == "$gid" ]]
+grep -qx 'ENABLED=yes' /etc/ufw/ufw.conf
+shopt -s nullglob
+keys=("$osroot"/etc/ssh/ssh_host_*_key)
+(( ${#keys[@]} > 0 ))
+for key in "${keys[@]}"; do
+    [[ -f $key && ! -L $key && $(stat -c '%u:%a' "$key") == 0:600 ]]
+    copy_local "etc/ssh/${key##*/}"
+    optional_local "etc/ssh/${key##*/}.pub"
+done
+# Only existing native LAN profiles, not VPN profiles, client SSH keys,
+# unrelated home content or application data.
+install -d -m700 /etc/NetworkManager/system-connections
+profiles=0
+for profile in "$osroot"/etc/NetworkManager/system-connections/*.nmconnection; do
+    [[ -f $profile && ! -L $profile && $(stat -c '%u:%a' "$profile") == 0:600 ]]
+    kind=$(awk '
+       /^\[/ { section=$0 }
+       section=="[connection]" && /^type=/ { print substr($0,6); exit }
+    ' "$profile")
+    case "$kind" in wifi|ethernet|802-11-wireless|802-3-ethernet)
+        copy_local "etc/NetworkManager/system-connections/${profile##*/}"
+        ((profiles+=1));;
+    esac
+done
+(( profiles > 0 ))
+# Preserve only the paired account's public authorized-key list and
+# the audio configuration/state. No client private keys.
+install -d -m700 -o "$uid" -g "$gid" "/home/$user"
+install -d -m700 -o "$uid" -g "$gid" "/home/$user/.ssh" "/home/$user/.config" "/home/$user/.local" "/home/$user/.local/state"
+[[ -f "$home/.ssh/authorized_keys" && ! -L "$home/.ssh/authorized_keys" ]]
+[[ $(stat -c '%u:%a' "$home/.ssh/authorized_keys") == "$uid:600" ]]
+cp -a -- "$home/.ssh/authorized_keys" "/home/$user/.ssh/"
+for rel in .config/wireplumber/wireplumber.conf.d .config/pipewire \
+           .local/state/wireplumber/default-nodes .local/state/wireplumber/default-routes; do
+    if [[ -e "$home/$rel" ]]; then
+        [[ ! -L "$home/$rel" ]]
+        install -d -m700 -o "$uid" -g "$gid" "/home/$user/${rel%/*}"
+        cp -aT -- "$home/$rel" "/home/$user/$rel"
+    fi
+done
+
+stage=validate-and-detach
+mkdir -p /run/sshd /run/lock /var/empty /var/lib/NetworkManager /var/lib/alsa
+install -d -m755 /usr/share/empty.sshd
+chmod 0755 /run/sshd
+# These commands validate, not generate keys or change authentication.
+sshd -t
+visudo -c -q
+prismswitch validate
+umount "$disk_mount"
+mounted=0
+rmdir "$disk_mount"
+# No persistent filesystem or swap may be left behind. The controller
+# revalidates the full mount graph again after native service startup.
+[[ $(wc -l < /proc/swaps) == 1 ]]
+if findmnt -rn -S "$device" >/dev/null; then false; fi
+echo 'PrismSwitch RAM: local identity provisioned, disk detached'
+trap - ERR
+umask 022
+exec /usr/lib/systemd/systemd

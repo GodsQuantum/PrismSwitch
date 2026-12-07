@@ -1,0 +1,5 @@
+[Unit]
+Description=PrismSwitch experimental cold-boot monitor
+Requires=basic.target
+Wants=getty.target prismswitch-instant.service
+After=basic.target getty.target prismswitch-instant.service

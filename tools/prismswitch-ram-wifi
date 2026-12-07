@@ -1,0 +1,44 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# A single native activation of the already qualified autoconnect profile.
+# No changed profile, password handling, retry loop or persistent daemon.
+set -Eeuo pipefail
+export LC_ALL=C PATH=/usr/local/bin:/usr/bin
+umask 077
+[[ -f /etc/initrd-release && $(id -u) == 0 ]]
+grep -qwF prismswitch.ram=1 /proc/cmdline
+mkdir -p /run/prismswitch
+report=/run/prismswitch/ram-wifi.result
+result() { printf '%s\n' "$1" >"$report"; }
+mapfile -t plan </etc/prismswitch/ram-wifi.conf
+[[ ${#plan[@]} == 2 ]]
+uuid=${plan[0]}
+iface=${plan[1]}
+[[ $uuid =~ ^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$ && $iface =~ ^[a-zA-Z0-9_.-]{1,15}$ ]]
+result waiting
+if ! udevadm wait --timeout=15 --initialized=yes "/sys/class/net/$iface"; then
+    result device-not-ready
+    exit 0
+fi
+# Allow NetworkManager's normal startup and autoconnect to finish first.
+nm-online -s -q -t 15 || :
+state=$(nmcli -g GENERAL.STATE device show "$iface")
+if [[ $state =~ ^100([[:space:]]|$) ]]; then
+    result already-connected
+    exit 0
+fi
+if ! props=$(nmcli -g connection.autoconnect,connection.type,connection.interface-name connection show uuid "$uuid"); then
+    result profile-missing
+    exit 0
+fi
+mapfile -t values <<<"$props"
+if [[ ${#values[@]} != 3 || ${values[0]} != yes || ${values[1]} != 802-11-wireless || ${values[2]} != "$iface" ]]; then
+    result profile-ineligible
+    exit 0
+fi
+if nmcli --wait 45 connection up uuid "$uuid" ifname "$iface"; then
+    result activation-ok
+else
+    rc=$?
+    result "activation-error-$rc"
+fi

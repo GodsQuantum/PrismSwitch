@@ -1,0 +1,16 @@
+[Unit]
+Description=Validate and acknowledge the qualified RAM monitor once
+AssertPathExists=/etc/initrd-release
+ConditionKernelCommandLine=prismswitch.ram=1
+ConditionKernelCommandLine=prismswitch.ram_auto=1
+ConditionKernelCommandLine=prismswitch.ram_trial=1
+ConditionPathExists=/run/prismswitch/instant-owned.json
+After=prismswitch-instant.service prismswitch-ram-trial.timer NetworkManager.service sshd.service ufw.service prismswitch-thermal-check.service
+BindsTo=prismswitch-instant.service
+Conflicts=initrd-switch-root.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/prismswitch/ram-ready
+TimeoutStartSec=75s
+RemainAfterExit=yes

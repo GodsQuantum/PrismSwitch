@@ -6,7 +6,7 @@
 <p align="center"><a href="README.md">English</a> · <a href="README.fr.md">Français</a> · <a href="README.zh-CN.md">简体中文</a></p>
 <p align="center">
   <a href="https://github.com/GodsQuantum/PrismSwitch/actions/workflows/ci.yml"><img alt="Linux checks" src="https://github.com/GodsQuantum/PrismSwitch/actions/workflows/ci.yml/badge.svg"></a>
-  <img alt="Preview" src="https://img.shields.io/badge/status-0.2.0%20preview-14283A">
+  <img alt="Preview" src="https://img.shields.io/badge/status-0.5.0%20preview-14283A">
   <img alt="Linux x86-64" src="https://img.shields.io/badge/platform-Linux%20x86--64-58D6C5">
   <a href="LICENSE"><img alt="GPL-2.0" src="https://img.shields.io/badge/license-GPL--2.0-0B1622"></a>
 </p>
@@ -18,22 +18,22 @@ Switch the physical display input, not a remote desktop stream. PrismSwitch buil
 - Normal switching between the iMac's own GPU and an external Mini DisplayPort source.
 - Customizable keyboard shortcuts, including at the login screen with **keyd**.
 - Multiple reversible power profiles: CPU cap, turbo control, optional local user-service pausing and optional internal DPMS blanking.
-- Terminal setup wizard, SSH recovery commands, serialized SMC access, readback and rollback.
-- Native Rust controller; the original small C SMC helper is retained unchanged. No Python runtime.
+- Graphical settings and terminal setup wizard; SSH recovery, serialized SMC access, readback and rollback.
+- Native Rust controller and original small C SMC helper. Python/Tk is optional for the settings GUI; boot-management tools use Python 3.
 - Local operation without a cloud account, server, polling loop or telemetry.
 
 ## Compatibility and evidence
 
 | Model | Status |
 |---|---|
-| iMac11,1 (27-inch, late 2009) | Prior deployment visually verified at 2560 × 1440 ~60 Hz. Rust controller deployed: both routing directions, keyd M/E sequences, CPU/DPMS restoration and automatic SMC fans verified on hardware. Fresh visual/audio confirmation pending. |
+| iMac11,1 (27-inch, late 2009) | Prior deployment visually verified at 2560 × 1440 ~60 Hz. Rust controller deployed: both routing directions, keyd M/E sequences, CPU/DPMS restoration and automatic SMC fans verified on hardware. Optional native DP audio added; acoustic confirmation pending. |
 | iMac11,3 (27-inch, mid 2010) | Original upstream technique tested; new controller experimental, opt-in. |
 | iMac10,1 | Experimental, opt-in only with native 2560 × 1440 panel detection. |
 | 2011–2014 Thunderbolt TDM, 21.5-inch, Retina and later models | Not supported by this controller. |
 
 Linux x86-64, systemd, applesmc key-index sysfs ABI, Rust 1.85+ (build only), GCC and a compatible native DP source/cable are required. The optional DPMS integration targets KDE Wayland or X11 with the corresponding tools. Keep SSH access available for recovery. Do not assume hardware compatibility merely because an iMac has a Mini DisplayPort-shaped connector.
 
-**Preview:** the Rust controller is deployed and hardware routing/rollback tests pass on one iMac11,1. Broader model coverage and fresh visual/audio confirmation remain pending. No claim of GPU electrical shutdown, SSD standby, measured watt savings or universally working audio.
+**0.5.0 development preview:** hardware routing and RAM v10 boot/handoff have been qualified on a reference iMac11,1. The updated controller and Python tests pass on Debian 13, Fedora 43 and Arch Linux; this is not a full native boot certification for every distribution. Physical Power-button use and wall-power measurements remain separate validation gates. See [Instant Monitor and the qualification matrix](docs/INSTANT_MONITOR.md).
 
 ## Install
 
@@ -48,12 +48,25 @@ sudo prismswitch configure
 
 The unprivileged build creates a native binary and checksummed build receipt; only installation is elevated. For an existing build use sudo ./install.sh --prebuilt. The installer does not switch the display, install packages or change an existing configuration. Existing keyd configurations are never overwritten: use the wizard with --no-hotkeys and merge the output of prismswitch keyd-config into your own configuration. The keys must be received by the **iMac's** keyboard, not the external source computer.
 
+## Graphical settings
+
+Open **PrismSwitch Settings** from your application menu, or run `prismswitch-settings` as your normal user. The optional GUI needs Python 3 with Tkinter (for example `python3-tk` on Debian/Ubuntu, `python3-tkinter` on Fedora, or `tk` on Arch), pkexec and a desktop authorization agent. Administrator authentication is requested only for applying or reading privileged settings. Keyd is needed for system-wide keyboard bindings.
+
+![PrismSwitch Settings: keyboard shortcuts and startup controls](docs/settings-screenshot.png)
+
+*Actual application screenshot with a synthetic demonstration configuration; no device settings were changed.*
+
+Change or disable each keyboard shortcut, including custom profiles. On an already qualified Limine installation, choose whether the Power-button monitor workflow is the default boot and whether clean Linux shutdown should prefer Ultra Eco RAM. Turning the workflow off restores the normal Linux boot while retaining manual recovery entries. Changes apply on the next boot; saving does not restart the computer. The GUI cannot install an unqualified boot integration. The terminal wizard remains available.
+
 ## Default shortcuts
 
 | Shortcut | Behavior |
 |---|---|
 | Ctrl+Alt+M | Normal display toggle; restore any active power profile first. |
 | Ctrl+Alt+E | Activate the external eco profile; press again to return to internal and restore settings. |
+| Ctrl+Alt+U (optional) | Request the desktop's native restart confirmation for qualified Ultra Eco RAM boot. |
+
+Eco keeps the installed OS and open applications running. Ultra Eco RAM is a separate boot, not a stronger live profile: save work and restart normally. On a qualified system the clean-shutdown hook selects the RAM entry for the next boot. The optional shortcut action is `ultra-eco`; configure it only after the RAM backend is qualified. The native Plasma/GNOME dialog requires an unlocked local session and the internal display. Other desktops can use their normal restart menu. In Instant Monitor, use the iMac's Power button to request the installed desktop. The ordinary M/E bindings are intended for the running desktop, not the RAM appliance. See the [qualification matrix](docs/INSTANT_MONITOR.md).
 
 Create additional named profiles and choose their shortcuts in the wizard. CPU range percentage is relative to the original allowed range: 0 is the minimum, 100 retains the current cap. Power settings are stored temporarily under /run and restored on exit. Only explicitly selected non-root user services can be paused. System sleep is inhibited while a profile is active. Actual energy use depends on hardware.
 
@@ -73,7 +86,32 @@ See [example configuration](config.example.json) and [technical guide](docs/TECH
 | prismswitch validate | Validate configuration |
 | prismswitch keyd-config | Print generated keyd bindings |
 
-DisplayPort can also carry audio. If the source detects an audio-capable display, select its digital HDMI/DP audio sink in the source desktop's sound settings. The routing controller does not change audio devices or verify speaker output.
+### Optional DisplayPort audio relay (iMac11,1)
+
+Install the distribution's `alsa-utils` package. Set `"audio_passthrough": true` in `/etc/prismswitch/config.json` (or use the configuration wizard). PrismSwitch discovers the CS4206 codec, and starts the distribution's native `alsaloop` in a transient, unprivileged systemd service only while the external route is selected. It stops before returning to the internal display and restores the original IEC958 capture switch. Both normal and eco modes use this relay; `sudo prismswitch audio-sync` reconciles audio without switching the screen. `status` reports the ALSA device state, not acoustic output. The tested path uses 48 kHz stereo PCM; no network audio or custom audio daemon is required.
+
+Select the iMac's digital HDMI/DP output on the source. On Linux/WirePlumber 0.5, the iMac receiver can produce noise when the source's digital PCM clock stops. For the specific `Color LCD` output, add the following fragment under `~/.config/wireplumber/wireplumber.conf.d/90-imac-dp-audio.conf`, then restart WirePlumber when audio is idle:
+
+```ini
+monitor.alsa.rules = [
+  { matches = [ { node.name = "~alsa_output.*" alsa.name = "Color LCD" } ]
+    actions = { update-props = {
+      session.suspend-timeout-seconds = 0
+      node.pause-on-idle = false
+      node.always-process = true
+    } } }
+]
+```
+
+This starts and keeps the source PCM clock running, including digital silence, even without an application playing audio. Physical disconnect, source sleep/reboot, other monitor names, sample rates and iMac models require separate validation. Do not enable the relay on unsupported hardware. The sound device is reserved while TDM is active; a competing local playback stream may prevent it starting. No changes are made to other source sinks.
+
+#### Optional four-channel speaker correction (iMac11,1 only)
+
+Install the distribution's SWH LADSPA plugins (`swh-plugins` on Arch/CachyOS), then enable `audio_dsp` in the wizard or configuration. The installer includes the model-specific ALSA graph; both DP modes use it and fall back to stereo when the required plugins or device are unavailable. `status` reports the actual audio profile. The graph derives its static EQ and crossover from AppleALC CS4206 layout 81 / PathMap 44; conservative limiters are not Apple's proprietary dynamics or thermal protection. Digital routing is tested; acoustic response is not calibrated. Keep speaker volume moderate.
+
+#### Optional peripheral sharing
+
+Mini DisplayPort does not carry USB devices or the iMac's microphone back to the source. Pair a trusted Linux source once using `prismswitch-pair-source SOURCE_SSH_ALIAS IMAC_SSH_ALIAS`. From then on the camera and microphone follow normal/eco external mode automatically, without overriding default devices. No camera or microphone is exported before explicit pairing. See [Peripheral sharing](docs/PERIPHERALS.md) for requirements, opt-outs, security and limitations.
 
 To uninstall, run sudo ./uninstall.sh from this checkout. The installer leaves system packages, other keyd configuration, current input and saved PrismSwitch configuration alone.
 

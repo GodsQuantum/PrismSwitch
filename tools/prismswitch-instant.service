@@ -1,0 +1,13 @@
+[Unit]
+Description=PrismSwitch experimental Instant Monitor
+BindsTo=systemd-logind.service
+Wants=systemd-udev-trigger.service
+After=basic.target systemd-logind.service systemd-udev-trigger.service
+OnFailure=prismswitch-instant-recovery.service
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/systemd-inhibit --what=handle-power-key:sleep:idle --mode=block --who=PrismSwitch-Instant "--why=Preserve cold-boot monitor and physical Power transition" /usr/local/bin/prismswitch instant-monitor
+ExecStopPost=/usr/local/bin/prismswitch instant-cleanup
+Restart=no
+TimeoutStopSec=240s

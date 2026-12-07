@@ -1,0 +1,7 @@
+{
+  "enabled": false,
+  "root_uuid": "",
+  "fs_type": "ext4",
+  "fs_root": "/",
+  "os_id": "cachyos"
+}

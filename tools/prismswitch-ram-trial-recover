@@ -1,0 +1,50 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Only used by the unacknowledged one-shot RAM trial. Preserve a small
+# local diagnostic in /run across a normal switch-root when possible.
+set -u
+export LC_ALL=C PATH=/usr/local/bin:/usr/bin
+umask 077
+[[ -f /etc/initrd-release ]] || exit 0
+mkdir -p /run/prismswitch
+report=/run/prismswitch/ram-trial-report
+{
+    echo 'PrismSwitch RAM trial: unacknowledged'
+    printf 'boot_id='; cat /proc/sys/kernel/random/boot_id
+    systemctl show -p Id -p ActiveState -p SubState -p Result \
+        prismswitch-instant.service prismswitch-instant-recovery.service \
+        prismswitch-ram-handoff.service ufw.service NetworkManager.service \
+        wpa_supplicant.service sshd.service prismswitch-thermal-check.service
+    echo '=== network interfaces ==='
+    timeout 5s nmcli -t -f DEVICE,TYPE,STATE device status || :
+    ip -br link || :
+    ip -br address || :
+    echo '=== native service warnings ==='
+    journalctl -b -p warning -n 50 --no-pager -o cat \
+        -u NetworkManager.service -u wpa_supplicant.service -u ufw.service \
+        -u sshd.service -u prismswitch-instant.service \
+        -u prismswitch-instant-recovery.service -u prismswitch-ram-handoff.service || :
+    echo '=== kernel warnings ==='
+    journalctl -k -b -p warning -n 50 --no-pager -o cat || :
+} >"$report" 2>&1
+chmod 600 "$report"
+# Save only fixed status fields before the handoff; /run may vanish.
+timeout -k 2s 30s /usr/lib/prismswitch/ram-status trial-timeout 0 || :
+# In the automatic mode this guard is armed only during startup or
+# handoff. Do not retry a half-finished switch-root and never boot RAM
+# again by default. Normal systemd shutdown invokes hardware cleanup.
+if grep -qwF prismswitch.ram_auto=1 /proc/cmdline; then
+    echo 'PrismSwitch RAM readiness/transition failed; returning to disk monitor'
+    systemctl --no-block reboot
+    exit $?
+fi
+echo 'PrismSwitch RAM trial: attempting native disk handoff'
+if timeout --kill-after=2s 40s prismswitch instant-computer; then
+    # The service is normally stopped by switch-root. No persistent
+    # watchdog or extra service is left running in the installed OS.
+    sleep 25
+fi
+if [[ -f /etc/initrd-release ]]; then
+    echo 'PrismSwitch RAM trial: disk handoff not completed; rebooting to disk default'
+    systemctl --no-block reboot
+fi

@@ -1,5 +1,34 @@
 # Changelog
 
+## Unreleased — Instant Monitor, Ultra Eco RAM and graphical settings
+
+- Optional native monitor startup and one-shot RAM handoff, with verified boot selection and bounded recovery.
+- Optional keyboard shortcut for the desktop's own restart confirmation; individual M/E/U and custom profile bindings can be edited or disabled.
+- Local graphical settings (English, French, Simplified Chinese), strict privileged settings IPC, and checked Limine startup preferences.
+- Portable thermal preflight, native entry identification and BLS entry staging; native RAM assembly is still backend-specific.
+- Qualification separates actual reference hardware, synthetic boot VM, cross-distribution unit tests and pending physical checks.
+
+## 0.5.0 — automatic trusted-source peripheral pairing
+
+- Explicit one-shot client deployment over authenticated SSH; automatic attach/detach on external/internal display state with native inotify notification and systemd user services.
+- Stable non-default remote microphone, independent reconnect, Pulse server lifecycle, and USB/IP camera lease tied to SSH.
+- No new permanent server; optional per-device opt-outs, cleanup and tested reconnect.
+- Preserve exact requested file modes for atomic state publication even under restrictive umasks.
+
+## 0.4.0 — optional four-channel correction and peripheral sharing
+
+- Model-specific native ALSA/SWH graph for iMac11,1, with four-channel routing, static EQ, conservative limiters and stereo fallback.
+- Documented AppleALC layout provenance and digital validation; no claim of exact Apple DSP or measured acoustic response.
+- Explicit SSH client helper for PipeWire microphone tunneling and loopback-restricted USB/IP iSight sharing.
+- No automatic camera/microphone export or permanent sharing service.
+
+## 0.3.0 — optional native DisplayPort audio
+
+- Opt-in CS4206 S/PDIF-to-analog ALSA relay for iMac11,1, using native alsaloop in a transient unprivileged systemd unit.
+- Reconcile against SMC readback in both normal and eco modes; stop before internal routing, restore the original IEC958 capture setting, report PCM ownership.
+- Add audio-sync for reconciliation without switching the display, and document source-side WirePlumber clock retention.
+- Preserve compatibility with configurations without the new audio field.
+
 ## 0.2.0 — native Rust controller
 
 - Replaced Python runtime with a native Rust binary and locked Cargo dependencies.

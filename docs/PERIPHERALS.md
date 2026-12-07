@@ -1,0 +1,53 @@
+# Optional iMac11,1 peripheral sharing
+
+Target Display Mode on the 2009 iMac transports video and downstream PCM audio, not upstream USB or microphone. Apple explicitly documents this limit: https://support.apple.com/en-us/105126 . DisplayPort 1.2 introduced optional higher-rate AUX data transport in 2010 (https://vesa.org/press/vesa%C2%AE-introduces-displayporttm-v1-2-the-most-comprehensive-and-innovative-display-interface-available/), but no usable USB bridge for the 2009 iMac has been identified. Its USB 2.0 host controllers are not USB device/gadget controllers; a normal USB-C-to-USB-A cable is not a host-to-host data link. USB4/Thunderbolt networking requires compatible controllers at both ends. Use Ethernet (preferred) or Wi-Fi. An Ethernet adapter is also fine; the software follows the ordinary IP route.
+
+## Automatic pairing (Linux source, PrismSwitch 0.5.0+)
+
+Install PrismSwitch on the iMac normally. The two desktop accounts must already trust each other over SSH using their normal host-key verification and noninteractive authentication. Both need a running desktop session with PipeWire/Pulse compatibility for microphone sharing; select the iMac microphone rather than its line input. Camera sharing additionally requires the distribution's USB/IP tools, kernel `usbip_host`, `vhci_hcd` and UVC support, and appropriately authorized noninteractive administrative access for those camera operations. Install `usbip` on both Arch/CachyOS systems. The installer does not grant blanket sudo permissions or install unrelated packages; missing camera dependencies can be avoided with `--no-camera`. If a kernel upgrade removed the modules for the running kernel, reboot before pairing the camera.
+
+From the iMac desktop user (not root):
+
+```sh
+prismswitch-pair-source SOURCE_SSH_ALIAS IMAC_SSH_ALIAS
+```
+
+The second alias is how the source reaches the iMac. This explicitly deploys the client scripts and systemd user units on the trusted source, and enables the source subscription for the graphical session. Both peripherals are available automatically by default; add `--no-camera` or `--no-mic` to opt out. On a source that already has the checkout, `tools/prismswitch-source install IMAC_SSH_ALIAS` is equivalent. Re-run the installer to change the pairing/options; `prismswitch-source uninstall` on the source stops and removes the managed units and pairing.
+
+The authenticated SSH client subscribes to verified display-mode state (`prismswitch watch-mode`, inotify on an atomically published root-owned marker). No periodic TDM polling. Mode M/E external makes the devices available; internal mode removes them and returns the camera to the iMac. The microphone uses a stable source name `prismswitch_mic_<alias>` with low session priority and no forced default changes. It remains suspended when unused. The iSight is a real V4L2 USB device and is exclusive to one computer at a time; the browser/desktop may choose it if it is the only camera. No image or audio is recorded by the controller. A source must be explicitly paired: the DP cable cannot identify or install software on an arbitrary attached host. The pairing follows the iMac's requested external mode, not physical DP cable presence or identity; do not pair unrelated hosts.
+
+The camera server is a transient systemd unit restricted to loopback by `IPAddressDeny=any` / `IPAddressAllow=localhost`; the client refuses to bind the camera if the raw port is reachable. Camera sharing is tied to an authenticated SSH lease, uses only the supported `05ac:8502` built-in iSight, and refuses an occupied local camera or an existing USB/IP server. The four-hour remote lease cap is a fail-safe for a hard network partition; a managed client reconnects after termination, so long camera sessions can briefly interrupt at the lease renewal. An abrupt partition may require stopping the named `prismswitch-usbip-*.service` on the iMac to reclaim a device immediately. No permanent network listener is installed. Mic and camera reconnect independently. PulseAudio compatibility server restart also restores the managed microphone. Camera selection, supported resolutions and defaults remain the user's responsibility.
+
+For explicit temporary sharing without automatic pairing, install `tools/prismswitch-share` on the source and use `prismswitch-share mic IMAC_SSH_ALIAS` or `prismswitch-share camera IMAC_SSH_ALIAS`. Press Enter or Ctrl+C to disconnect. Do not run these commands while a managed session already owns the same device.
+
+## Optional paired DisplayPort audio recovery
+
+If a real DP hotplug leaves the selected HDMI/DP profile active but its corresponding PipeWire sink missing, a paired source may opt into one-shot recovery. Create `~/.config/prismswitch/dp-audio.json` containing the verified GPU PCI address (`drm_pci`), DRM connector (`connector`), exact Pulse card (`card`), selected stereo HDMI profile (`profile`), and expected output node (`sink`). Use the actual devices on the source, not a copied hardware ID. The existing display-mode subscription runs the helper only on an external-mode event. The helper checks physical connection, the sibling PCI audio function, exact active and available profile and missing sink; it refreshes only that profile. It does not change default devices, restart PipeWire, or capture anything. Omit the file to disable. The client uses Python 3 only for this optional helper.
+
+## Headless iMac and audio-device ownership
+
+If the iMac is running at its login screen, the paired user's PipeWire sockets and WirePlumber must still be available. Do not autologin, disable the greeter, or interrupt display passthrough merely to expose the microphone. Check the actual ALSA capture device and user permissions first. On WirePlumber versions whose ALSA monitor supports `alsa.udev.expose-busy`, a busy playback PCM can hide a card with an otherwise free capture PCM. A user-specific fragment in `~/.config/wireplumber/wireplumber.conf.d/` can expose the card:
+
+```conf
+monitor.alsa.properties = {
+  alsa.udev.expose-busy = true
+}
+```
+
+This is a troubleshooting option, not an unconditional installer default. Apply only after confirming the capture PCM is free, check that the existing DisplayPort audio relay stays running, and remove the fragment if it causes contention. Select the real microphone port (not line-in or a monitor of the output); port names depend on the ALSA profile. Verify the default source using `pactl get-default-source`. Restart only the affected microphone tunnel when no capture is active. The paired account can use its existing systemd user socket activation and authorized linger where needed. No desktop login or display wake is required for this repair.
+
+## Dedicated wired transport
+
+The existing SSH leases work over an ordinary IP route: there is no separate PrismSwitch Ethernet or Thunderbolt transport service. For a direct RJ45 cable, configure dedicated NetworkManager profiles with distinct static addresses in an unused private /30 subnet, bound to the correct physical interfaces. Set `ipv4.never-default yes` and preserve both hosts' existing Internet connections. Only allow the paired address to reach SSH on that interface; never expose raw USB/IP or PulseAudio to the LAN. Keep pinned SSH host keys and the stable paired hostname. An OpenSSH conditional configuration can prefer the direct peer when its dedicated route and TCP port 22 are available, while falling back to the existing trusted LAN alias for a new connection. A live TCP session does not migrate to a new address: let it finish, or reconnect the existing PrismSwitch subscription when no application is using its peripherals. Do not switch transport in the middle of a call or capture. A direct profile on a single Ethernet port may need to be switched back to its ordinary LAN profile if the cable is moved to a router.
+
+USB4/Thunderbolt networking is supported by the same IP-based design when **both hosts** have compatible Thunderbolt/USB4 host-to-host controllers and a qualified cable. Linux `thunderbolt-net` exposes an ordinary network interface; use the same private-route and SSH pairing model, retaining IOMMU/security policy. The 2009 iMac does not have this controller: use its Gigabit Ethernet port. A normal USB-A-to-USB-C cable cannot turn two USB hosts into a data link. See https://docs.kernel.org/admin-guide/thunderbolt.html .
+
+The DP AUX interface exposed by Linux DRM is a source-side register/I2C transaction interface, not a generic receiver endpoint. Reading the sink's DPCD capabilities does not establish a programmable data path to the iMac CPU. No arbitrary AUX register writes, firmware changes, or USB-over-DP claim are made here. Keep the hardware TDM image/audio path intact. For removable storage and input devices, use existing file-sharing or input mechanisms rather than automatically detaching mounted disks, keyboard receivers, Bluetooth, or the IR controller when TDM changes.
+
+## Hardware validation, 2026-11-30
+
+- iMac11,1 CS4206: native 48 kHz stereo microphone tunnel delivered 96,000 frames in a two-second bounded test (0.4.0); no recordings retained. Acoustic/voice quality not measured.
+- iSight UVC: 20 MJPEG frames at 640x480, requested 10 fps, roughly 9 fps over Wi-Fi/SSH. Raw YUYV 15 fps timed out. Select MJPEG where supported, prefer Ethernet, and do not assume arbitrary application negotiation or full-resolution video works.
+- 0.5.0: actual remote pairing, external -> internal -> external lifecycle, clean user service stops, physical iSight returned, automatic reattach, stable microphone names, source default preserved. Pulse server restart restored the mic without interrupting camera. Intentional termination of the camera SSH transport reattached automatically; 20 MJPEG frames received after reconnect, mic PID unchanged. Raw USB/IP TCP port inaccessible from source; exactly one transient camera export, mic suspended and ALSA capture closed at idle. No reboot or Ethernet/direct cable test yet.
+
+References: Linux USB/IP (https://docs.kernel.org/usb/usbip_protocol.html), PipeWire tunnel source (https://docs.pipewire.org/page_pulse_module_tunnel_source.html), WirePlumber node priorities (https://pipewire.pages.freedesktop.org/wireplumber/daemon/configuration/priorities.html), OpenSSH local forwarding, Linux Thunderbolt networking (https://docs.kernel.org/admin-guide/thunderbolt.html), Apple Target Display Mode and 2009 hardware specifications (https://support.apple.com/en-us/112564). DSP provenance: `audio/imac11-1.conf`, AppleALC CS4206 layout81 at commit `12d7149ffac91e03c1d72116b784bb5c5472a257` (2021-05-07). No exact dynamics or thermal calibration claimed.

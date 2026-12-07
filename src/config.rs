@@ -22,6 +22,10 @@ pub struct Profile {
 pub struct Config {
     pub allow_experimental: bool,
     pub blank_internal: bool,
+    #[serde(default)]
+    pub audio_passthrough: bool,
+    #[serde(default)]
+    pub audio_dsp: bool,
     pub user: String,
     pub shortcuts: BTreeMap<String, String>,
     pub profiles: BTreeMap<String, Profile>,
@@ -59,6 +63,8 @@ fn valid_name(name: &str) -> bool {
             "profile",
             "validate",
             "keyd-config",
+            "audio-sync",
+            "ultra-eco",
         ]
         .contains(&name)
 }
@@ -118,8 +124,8 @@ pub fn chord(value: &str) -> Result<(String, String)> {
 impl Config {
     pub fn validate(&self) -> Result<()> {
         ensure!(
-            !self.profiles.is_empty() && self.shortcuts.contains_key("toggle"),
-            "normal toggle and at least one profile required"
+            !self.profiles.is_empty(),
+            "at least one power profile required"
         );
         let user = self.user.as_bytes();
         ensure!(
@@ -145,7 +151,7 @@ impl Config {
         let mut used = BTreeSet::new();
         for (name, key) in &self.shortcuts {
             ensure!(
-                name == "toggle" || self.profiles.contains_key(name),
+                name == "toggle" || name == "ultra-eco" || self.profiles.contains_key(name),
                 "unknown shortcut action: {name}"
             );
             ensure!(used.insert(chord(key)?), "duplicate shortcut: {key}");
@@ -157,8 +163,8 @@ impl Config {
         let mut groups: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for (name, value) in &self.shortcuts {
             let (layer, key) = chord(value)?;
-            let action = if name == "toggle" {
-                "toggle".into()
+            let action = if name == "toggle" || name == "ultra-eco" {
+                name.clone()
             } else {
                 format!("profile {name}")
             };
@@ -220,12 +226,12 @@ pub fn wizard(mut c: Config) -> Result<Config> {
     }
     let actions = std::iter::once("toggle".to_string())
         .chain(c.profiles.keys().cloned())
+        .chain(std::iter::once("ultra-eco".to_owned()))
         .collect::<Vec<_>>();
     for name in actions {
         let old = c.shortcuts.get(&name).map(String::as_str).unwrap_or("none");
         let v = ask(&format!("{name} shortcut [{old}] (Enter keep, - remove): "))?;
         if v == "-" {
-            ensure!(name != "toggle", "normal shortcut required");
             c.shortcuts.remove(&name);
         } else if !v.is_empty() {
             c.shortcuts.insert(name, v);
@@ -260,6 +266,18 @@ pub fn wizard(mut c: Config) -> Result<Config> {
         }
     }
     c.blank_internal = yesno("Blank internal output in power profiles?", c.blank_internal)?;
+    c.audio_passthrough = yesno(
+        "Enable optional iMac11,1 DisplayPort audio relay?",
+        c.audio_passthrough,
+    )?;
+    if c.audio_passthrough {
+        c.audio_dsp = yesno(
+            "Enable optional iMac11,1 four-channel speaker DSP (requires SWH LADSPA plugins)?",
+            c.audio_dsp || crate::audio::dsp_available(),
+        )?;
+    } else {
+        c.audio_dsp = false;
+    }
     c.validate()?;
     Ok(c)
 }
@@ -273,6 +291,26 @@ mod tests {
         let text = c.keyd().unwrap();
         assert!(text.contains("m = command(/usr/local/bin/prismswitch toggle)"));
         assert!(text.contains("e = command(/usr/local/bin/prismswitch profile eco)"));
+    }
+    #[test]
+    fn ultra_is_optional_and_not_a_profile() {
+        let mut c = Config::default();
+        assert!(!c.keyd().unwrap().contains("ultra-eco"));
+        c.shortcuts.insert("ultra-eco".into(), "Ctrl+Alt+U".into());
+        assert!(c
+            .keyd()
+            .unwrap()
+            .contains("u = command(/usr/local/bin/prismswitch ultra-eco)"));
+        c.profiles
+            .insert("ultra-eco".into(), c.profiles["eco"].clone());
+        assert!(c.validate().is_err());
+    }
+    #[test]
+    fn all_shortcuts_may_be_disabled() {
+        let mut c = Config::default();
+        c.shortcuts.clear();
+        assert!(c.validate().is_ok());
+        assert!(!c.keyd().unwrap().contains("command("));
     }
     #[test]
     fn duplicate() {
@@ -344,5 +382,10 @@ mod tests {
     #[test]
     fn strict_json() {
         assert!(serde_json::from_str::<Config>("{}").is_err());
+        let mut v = serde_json::to_value(Config::default()).unwrap();
+        v.as_object_mut().unwrap().remove("audio_passthrough");
+        let old: Config = serde_json::from_value(v).unwrap();
+        assert!(!old.audio_passthrough);
+        assert!(!old.audio_dsp);
     }
 }

@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""One-shot recovery of an explicitly paired, missing DisplayPort audio sink.
+
+Called by the existing mode subscription on an external-display event.
+No default-device changes, global audio restart, or persistent polling.
+"""
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import time
+
+NAME = re.compile(r"[A-Za-z0-9_.-]+")
+PCI = re.compile(r"[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]")
+PROFILE = re.compile(r"output:hdmi-stereo(?:-extra[0-9]+)?")
+
+
+def load(path):
+    if not path.is_file():
+        return None
+    d = json.loads(path.read_text())
+    if not isinstance(d, dict) or set(d) != {"drm_pci", "connector", "card", "profile", "sink"}:
+        raise ValueError("invalid DP audio pairing")
+    if not all(isinstance(v, str) for v in d.values()):
+        raise ValueError("invalid DP audio pairing values")
+    if not PCI.fullmatch(d["drm_pci"]) or not re.fullmatch(r"DP-[0-9]+", d["connector"]):
+        raise ValueError("invalid DisplayPort identity")
+    if not NAME.fullmatch(d["card"]) or not NAME.fullmatch(d["sink"]) or not PROFILE.fullmatch(d["profile"]):
+        raise ValueError("invalid audio identity")
+    return d
+
+
+def connected(d):
+    try:
+        card = Path("/dev/dri/by-path", "pci-" + d["drm_pci"] + "-card").resolve(strict=True).name
+        if not re.fullmatch(r"card[0-9]+", card):
+            return False
+        return Path("/sys/class/drm", card + "-" + d["connector"], "status").read_text().strip() == "connected"
+    except OSError:
+        return False
+
+
+def pactl(*args):
+    return subprocess.check_output(["pactl", *args], text=True, timeout=3)
+
+
+def cards():
+    return json.loads(pactl("-f", "json", "list", "cards"))
+
+
+def sinks():
+    return json.loads(pactl("-f", "json", "list", "sinks"))
+
+
+def decision(d, cs, ss):
+    if any(s.get("name") == d["sink"] for s in ss):
+        return "healthy"
+    matches = [c for c in cs if c.get("name") == d["card"]]
+    if len(matches) != 1:
+        return "skip"
+    c = matches[0]
+    # The audio PCI function must be a sibling of the paired display GPU.
+    bus = c.get("properties", {}).get("device.bus_path", "")
+    if not re.fullmatch(r"pci-" + re.escape(d["drm_pci"][:-1]) + r"[0-7]", bus):
+        return "skip"
+    if c.get("active_profile") != d["profile"]:
+        return "skip"
+    p = c.get("profiles", {}).get(d["profile"], {})
+    if p.get("available") is not True or p.get("sinks") != 1:
+        return "skip"
+    if any(str(s.get("card")) == str(c.get("index")) or
+           s.get("name", "").startswith(d["sink"].rsplit(".", 1)[0] + ".") for s in ss):
+        return "skip"
+    return "recover"
+
+
+def active_profile(d):
+    return [c.get("active_profile") for c in cards() if c.get("name") == d["card"]]
+
+
+def restore_profile(d):
+    try:
+        pactl("set-card-profile", d["card"], d["profile"])
+    except (OSError, subprocess.SubprocessError):
+        # A timed-out command may have completed. Retry only our own off
+        # state, never an unrelated user-selected profile.
+        current = active_profile(d)
+        if current == [d["profile"]]:
+            return
+        if current != ["off"]:
+            raise
+        pactl("set-card-profile", d["card"], d["profile"])
+
+
+def toggle_profile(d):
+    try:
+        pactl("set-card-profile", d["card"], "off")
+    except (OSError, subprocess.SubprocessError):
+        if active_profile(d) == ["off"]:
+            restore_profile(d)
+        raise
+    # Successful off is our own mutation. Restore immediately rather
+    # than risk leaving the card disabled if an extra query fails.
+    restore_profile(d)
+
+
+def recover(d):
+    # The mode event is after SMC routing; allow the native ALSA monitor
+    # a short grace period before concluding its selected sink is absent.
+    time.sleep(1)
+    if not connected(d) or decision(d, cards(), sinks()) != "recover":
+        return
+    print("PrismSwitch: restoring missing paired DisplayPort audio sink", flush=True)
+    # Recheck the profile before any mutation; do not disturb other audio
+    # devices or a user-selected profile.
+    if not connected(d) or decision(d, cards(), sinks()) != "recover":
+        return
+    toggle_profile(d)
+    if any(s.get("name") == d["sink"] for s in sinks()):
+        print("PrismSwitch: paired DisplayPort audio sink recovered", flush=True)
+    else:
+        print("PrismSwitch: native audio sink not yet available", flush=True)
+
+
+def main():
+    if os.getuid() == 0:
+        raise SystemExit("Run as the paired desktop user")
+    path = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "prismswitch/dp-audio.json"
+    d = load(path)
+    if d:
+        recover(d)
+
+
+if __name__ == "__main__":
+    main()

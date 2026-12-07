@@ -1,0 +1,15 @@
+[Unit]
+Description=Validate installed system after acknowledged RAM monitor handoff
+ConditionKernelCommandLine=prismswitch.ram=1
+ConditionKernelCommandLine=prismswitch.ram_trial=1
+ConditionKernelCommandLine=prismswitch.ram_auto=1
+ConditionPathExists=!/etc/initrd-release
+Requires=prismswitch-thermal-check.service
+After=display-manager.service NetworkManager.service sshd.service ufw.service prismswitch-thermal-check.service prismswitch-ram-drm-check.service prismswitch-ram-postroot.timer
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/prismswitch/ram-postroot-ready
+TimeoutStartSec=30s
+RemainAfterExit=yes
+[Install]
+WantedBy=graphical.target

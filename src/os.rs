@@ -104,6 +104,7 @@ pub fn atomic(path: &Path, data: &[u8], mode: u32) -> Result<()> {
             .create_new(true)
             .mode(mode)
             .open(&temp)?;
+        f.set_permissions(fs::Permissions::from_mode(mode))?;
         f.write_all(data)?;
         f.sync_all()?;
         fs::rename(&temp, path)?;
@@ -114,22 +115,49 @@ pub fn atomic(path: &Path, data: &[u8], mode: u32) -> Result<()> {
     }
     result
 }
-pub fn lock(path: &Path) -> Result<std::fs::File> {
-    let file = OpenOptions::new()
+fn lock_file(path: &Path) -> Result<std::fs::File> {
+    Ok(OpenOptions::new()
         .write(true)
         .create(true)
         .truncate(false)
         .mode(0o600)
         .custom_flags(libc::O_NOFOLLOW)
-        .open(path)?;
-    let rc = unsafe {
-        libc::flock(
-            std::os::fd::AsRawFd::as_raw_fd(&file),
-            libc::LOCK_EX | libc::LOCK_NB,
-        )
-    };
-    ensure!(rc == 0, "another PrismSwitch command is running");
+        .open(path)?)
+}
+fn try_flock(file: &std::fs::File) -> Result<bool> {
+    use std::os::fd::AsRawFd;
+    // SAFETY: File owns the fd; the advisory lock is released on close.
+    let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+    if rc == 0 {
+        return Ok(true);
+    }
+    let error = std::io::Error::last_os_error();
+    if error.kind() == std::io::ErrorKind::WouldBlock {
+        return Ok(false);
+    }
+    Err(error).context("acquire PrismSwitch transaction lock")
+}
+pub fn lock(path: &Path) -> Result<std::fs::File> {
+    let file = lock_file(path)?;
+    ensure!(try_flock(&file)?, "another PrismSwitch command is running");
     Ok(file)
+}
+// Used only during a one-shot Instant Monitor handoff/recovery, not
+// while idle. Bounded and interruptible when a manual kick is in flight.
+pub fn lock_wait(path: &Path, timeout: Duration) -> Result<std::fs::File> {
+    let file = lock_file(path)?;
+    let start = Instant::now();
+    loop {
+        check_interrupt()?;
+        if try_flock(&file)? {
+            return Ok(file);
+        }
+        ensure!(
+            start.elapsed() < timeout,
+            "timed out waiting for PrismSwitch transaction"
+        );
+        std::thread::sleep(Duration::from_millis(50).min(timeout.saturating_sub(start.elapsed())));
+    }
 }
 pub fn exec<S: AsRef<OsStr>>(program: &str, args: &[S], seconds: u64) -> Result<String> {
     let out = Command::new("/usr/bin/timeout")
@@ -147,6 +175,74 @@ pub fn exec<S: AsRef<OsStr>>(program: &str, args: &[S], seconds: u64) -> Result<
     }
     Ok(stdout.trim().into())
 }
+// udevadm wait was introduced in systemd 251. Older releases expose
+// the initialized device timestamp through udevadm info instead.
+// Only a bounded cold-start/transition wait, never a steady-state poll.
+fn udev_initialized(properties: &str, device: &Path) -> bool {
+    let names: Vec<_> = properties
+        .lines()
+        .filter_map(|s| s.strip_prefix("DEVNAME="))
+        .collect();
+    let stamps: Vec<_> = properties
+        .lines()
+        .filter_map(|s| s.strip_prefix("USEC_INITIALIZED="))
+        .collect();
+    if names.len() != 1 || stamps.len() != 1 || !stamps[0].parse::<u64>().is_ok_and(|v| v > 0) {
+        return false;
+    }
+    let Some(actual) = fs::canonicalize(device).ok() else {
+        return false;
+    };
+    let path = Path::new(names[0]);
+    path.starts_with("/dev") && fs::canonicalize(path).is_ok_and(|p| p == actual)
+}
+
+pub fn udev_wait_initialized(device: &str, seconds: u64) -> Result<()> {
+    ensure!(
+        device.starts_with("/dev/") && !device.contains("..") && (1..=60).contains(&seconds),
+        "invalid device wait request"
+    );
+    let version = exec("udevadm", &["--version"], 3)?
+        .split_whitespace()
+        .next()
+        .context("missing udev version")?
+        .parse::<u32>()
+        .context("unrecognized udev version")?;
+    if version >= 251 {
+        exec(
+            "udevadm",
+            &[
+                "wait",
+                &format!("--timeout={seconds}"),
+                "--initialized=yes",
+                device,
+            ],
+            seconds + 2,
+        )?;
+        return Ok(());
+    }
+    let deadline = Instant::now() + Duration::from_secs(seconds);
+    loop {
+        check_interrupt()?;
+        if exec(
+            "udevadm",
+            &["info", "--query=property", "--name", device],
+            1,
+        )
+        .is_ok_and(|p| udev_initialized(&p, Path::new(device)))
+        {
+            return Ok(());
+        }
+        ensure!(
+            Instant::now() < deadline,
+            "timed out waiting for initialized device {device}"
+        );
+        std::thread::sleep(
+            Duration::from_millis(100).min(deadline.saturating_duration_since(Instant::now())),
+        );
+    }
+}
+
 pub fn active(program: &str, args: &[&str]) -> bool {
     exec(program, args, 15).is_ok()
 }
@@ -195,6 +291,22 @@ pub fn user_active(user: &str, service: &str) -> Result<bool> {
 mod tests {
     use super::*;
     #[test]
+    fn legacy_udev_requires_initialized_matching_node() {
+        for p in [
+            "DEVNAME=/dev/null",
+            "DEVNAME=/dev/null\nUSEC_INITIALIZED=0",
+            "DEVNAME=/dev/zero\nUSEC_INITIALIZED=123",
+            "DEVNAME=/dev/null\nUSEC_INITIALIZED=1\nUSEC_INITIALIZED=2",
+        ] {
+            assert!(!udev_initialized(p, Path::new("/dev/null")));
+        }
+        assert!(udev_initialized(
+            "DEVNAME=/dev/null\nUSEC_INITIALIZED=123",
+            Path::new("/dev/null")
+        ));
+    }
+
+    #[test]
     fn asynchronous_readback() {
         let mut count = 0;
         wait_value(
@@ -211,6 +323,17 @@ mod tests {
     #[test]
     fn readback_timeout() {
         assert!(wait_value(|| Ok("old".into()), "new", Duration::from_millis(10)).is_err());
+    }
+    #[test]
+    fn bounded_lock_wait() {
+        let path =
+            std::env::temp_dir().join(format!("prismswitch-lock-wait-test-{}", std::process::id()));
+        let one = lock(&path).unwrap();
+        assert!(lock_wait(&path, Duration::from_millis(20)).is_err());
+        drop(one);
+        let two = lock_wait(&path, Duration::from_secs(1)).unwrap();
+        drop(two);
+        fs::remove_file(path).unwrap();
     }
     #[test]
     fn exclusive_lock() {

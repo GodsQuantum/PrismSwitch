@@ -16,7 +16,7 @@ fi
 for tool in install sha256sum systemctl loginctl runuser timeout; do
     command -v "$tool" >/dev/null || { echo "Missing dependency: $tool" >&2; exit 1; }
 done
-[ ! -e /run/prismswitch/eco.json ] || { echo "Restore active PrismSwitch profile first." >&2; exit 1; }
+[ ! -e /run/prismswitch/eco.json ] && [ ! -e /run/prismswitch/instant-owned.json ] || { echo "Restore active PrismSwitch profile first." >&2; exit 1; }
 (cd target/release && sha256sum -c SHA256SUMS)
 target/release/prismswitch validate
 # Install only built outputs and the default configuration. No switching,
@@ -26,6 +26,20 @@ mv /usr/local/libexec/prismswitch/SmcDumpKey.new /usr/local/libexec/prismswitch/
 install -D -o root -g root -m 755 target/release/prismswitch /usr/local/bin/prismswitch.new
 mv /usr/local/bin/prismswitch.new /usr/local/bin/prismswitch
 install -D -o root -g root -m 644 branding/logo-mark.svg /usr/local/share/icons/hicolor/scalable/apps/prismswitch.svg
+# Optional desktop settings: the GUI is never run as root. The root
+# helper only manages an already qualified boot integration.
+install -D -o root -g root -m 755 tools/prismswitch-settings /usr/local/bin/prismswitch-settings
+install -D -o root -g root -m 644 tools/prismswitch-settings.desktop /usr/local/share/applications/prismswitch-settings.desktop
+install -D -o root -g root -m 644 tools/prismswitch-thermal-check.service /usr/local/lib/systemd/system/prismswitch-thermal-check.service
+for tool in prismswitch-limine-refresh.py prismswitch-ram-trial.py prismswitch-boot-settings.py; do
+    install -D -o root -g root -m 755 "tools/$tool" "/usr/local/libexec/prismswitch/$tool"
+done
+install -D -o root -g root -m 755 tools/prismswitch-camera-lease /usr/local/libexec/prismswitch/camera-lease
+install -D -o root -g root -m 755 tools/prismswitch-pair-source /usr/local/bin/prismswitch-pair-source
+for tool in prismswitch-source prismswitch-share prismswitch-dp-audio; do
+    install -D -o root -g root -m 755 "tools/$tool" "/usr/local/share/prismswitch/client/$tool"
+done
+install -D -o root -g root -m 644 audio/imac11-1.conf /usr/local/share/prismswitch/alsa-imac11-1.conf
 install -D -o root -g root -m 644 target/release/BUILDINFO /usr/local/share/prismswitch/BUILDINFO
 install -D -o root -g root -m 644 target/release/SHA256SUMS /usr/local/share/prismswitch/SHA256SUMS
 if [ ! -f /etc/prismswitch/config.json ]; then
@@ -33,4 +47,4 @@ if [ ! -f /etc/prismswitch/config.json ]; then
 fi
 /usr/local/bin/prismswitch validate
 /usr/local/bin/prismswitch --version
-echo "Installed. Run sudo prismswitch configure for customizable hotkeys."
+echo "Installed. Open PrismSwitch Settings (requires Python Tk and a desktop authorization agent), or run sudo prismswitch configure."

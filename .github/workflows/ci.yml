@@ -20,7 +20,11 @@ jobs:
       - name: Rust unit and rollback tests
         run: cargo test --locked
       - name: Shell scripts
-        run: shellcheck build.sh install.sh uninstall.sh
+        run: shellcheck build.sh install.sh uninstall.sh tools/prismswitch-ram-init tools/prismswitch-ram-ready tools/prismswitch-ram-postroot-ready tools/prismswitch-ram-trial-recover
+      - name: Portable Python integration tests
+        run: |
+          for test in tools/test-*.py; do python3 -B "$test"; done
+          python3 -m py_compile tools/prismswitch-settings tools/prismswitch-boot-settings.py
       - name: Native release build
         run: |
           ./build.sh

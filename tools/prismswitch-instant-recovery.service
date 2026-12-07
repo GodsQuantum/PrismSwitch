@@ -1,0 +1,8 @@
+[Unit]
+Description=PrismSwitch experimental monitor recovery
+After=prismswitch-instant.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/prismswitch instant-recover
+TimeoutStartSec=300s

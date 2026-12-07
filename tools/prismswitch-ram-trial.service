@@ -1,0 +1,6 @@
+[Unit]
+Description=Return from unacknowledged RAM trial
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/prismswitch/ram-trial-recover
+TimeoutStartSec=90s

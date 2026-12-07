@@ -97,9 +97,14 @@ trait Ops {
         set(path, value)
     }
 }
-struct Live;
+struct Live {
+    external_inhibitor: bool,
+}
 impl Ops for Live {
     fn inhibit(&mut self) -> Result<()> {
+        if self.external_inhibitor {
+            return Ok(());
+        }
         exec(
             "systemd-run",
             &[
@@ -126,6 +131,9 @@ impl Ops for Live {
         bail!("sleep inhibitor not established")
     }
     fn uninhibit(&mut self) -> Result<()> {
+        if self.external_inhibitor {
+            return Ok(());
+        }
         if active("systemctl", &["is-active", "--quiet", UNIT]) {
             exec("systemctl", &["stop", UNIT], 15)?;
         }
@@ -199,7 +207,13 @@ fn restore_with(sys: &Path, path: &Path, ops: &mut impl Ops) -> Result<()> {
     Ok(())
 }
 pub fn restore(sys: &Path, path: &Path) -> Result<()> {
-    restore_with(sys, path, &mut Live)
+    restore_with(
+        sys,
+        path,
+        &mut Live {
+            external_inhibitor: false,
+        },
+    )
 }
 fn apply_with(sys: &Path, path: &Path, c: &Config, name: &str, ops: &mut impl Ops) -> Result<()> {
     ensure!(!path.exists(), "restore existing power profile first");
@@ -264,7 +278,45 @@ fn apply_with(sys: &Path, path: &Path, c: &Config, name: &str, ops: &mut impl Op
     Ok(())
 }
 pub fn apply(sys: &Path, path: &Path, c: &Config, name: &str) -> Result<()> {
-    apply_with(sys, path, c, name, &mut Live)
+    apply_with(
+        sys,
+        path,
+        c,
+        name,
+        &mut Live {
+            external_inhibitor: false,
+        },
+    )
+}
+
+// Only the cold-boot transaction owns this CPU state. Its external
+// inhibitor belongs to the wrapping service, not prismswitch-inhibit.service.
+pub fn restore_headless(sys: &Path, path: &Path) -> Result<()> {
+    restore_with(
+        sys,
+        path,
+        &mut Live {
+            external_inhibitor: true,
+        },
+    )
+}
+
+// Cold-boot use only: the caller holds the independently verified
+// systemd-inhibit power/sleep/idle lock. Never require a desktop for DPMS
+// during a cold monitor boot. Only explicitly configured, active user
+// services are paused and restored by the existing journal.
+pub fn apply_headless(sys: &Path, path: &Path, c: &Config, name: &str) -> Result<()> {
+    let mut headless = c.clone();
+    headless.blank_internal = false;
+    apply_with(
+        sys,
+        path,
+        &headless,
+        name,
+        &mut Live {
+            external_inhibitor: true,
+        },
+    )
 }
 
 #[cfg(test)]
@@ -348,9 +400,11 @@ mod tests {
         }
     }
     fn config() -> Config {
-        let mut c = Config::default();
-        c.user = "demo".into();
-        c.blank_internal = true;
+        let mut c = Config {
+            user: "demo".into(),
+            blank_internal: true,
+            ..Config::default()
+        };
         c.profiles.get_mut("eco").unwrap().pause_services =
             vec!["sync.service".into(), "inactive.service".into()];
         c

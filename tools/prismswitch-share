@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Explicit, foreground sharing session. No persistent server or microphone capture.
+set -euo pipefail
+usage() { echo 'Usage: prismswitch-share [--managed] mic|camera SSH_HOST'; exit 2; }
+managed=false
+if [[ ${1:-} == --managed ]]; then managed=true; shift; fi
+[[ $# == 2 && $1 =~ ^(mic|camera)$ && $2 =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]] || usage
+kind=$1 host=$2
+[[ $(id -u) != 0 ]] || { echo 'Run as your desktop user, not root.' >&2; exit 1; }
+D=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/ps-share.XXXXXXXX")
+module='' port='' unit='' bus='' master='' lease_fd=''
+remote() { ssh -o BatchMode=yes -o ConnectTimeout=8 "$host" "$@"; }
+cleanup() {
+    if [[ -n $module ]]; then pactl unload-module "$module" || true; fi
+    if [[ -n $port ]]; then sudo -n usbip detach -p "$port" || true; fi
+    if [[ -n $lease_fd ]]; then exec {lease_fd}>&-; fi
+    if [[ -S $D/ssh ]]; then ssh -S "$D/ssh" -O exit "$host" >/dev/null 2>&1 || true; fi
+    if [[ -n $master ]]; then kill "$master" 2>/dev/null || true; wait "$master" 2>/dev/null || true; fi
+    if [[ -n $unit ]]; then remote "sudo -n systemctl stop $unit" || true; fi
+    rm -rf -- "$D"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 0' TERM
+connect() {
+    local forward=$1 command=${2:-}
+    # Keep stdin open as the remote lease. The foreground SSH child can be
+    # monitored by systemd and is stopped when its sharing session ends.
+    if [[ -n $command ]]; then
+        coproc PSSH { exec ssh -T -o BatchMode=yes -o ExitOnForwardFailure=yes -o ConnectTimeout=8 -o ServerAliveInterval=15 -o ServerAliveCountMax=2 -o ControlMaster=yes -o ControlPath="$D/ssh" -L "$forward" "$host" "$command"; }
+    else
+        coproc PSSH { exec ssh -NT -o BatchMode=yes -o ExitOnForwardFailure=yes -o ConnectTimeout=8 -o ServerAliveInterval=15 -o ServerAliveCountMax=2 -o ControlMaster=yes -o ControlPath="$D/ssh" -L "$forward" "$host"; }
+    fi
+    master=$PSSH_PID
+    exec {lease_fd}>&"${PSSH[1]}"
+    for _ in {1..40}; do
+        [[ -S $D/ssh ]] && return 0
+        kill -0 "$master" 2>/dev/null || return 1
+        sleep .25
+    done
+    return 1
+}
+if [[ $kind == mic ]]; then
+    uid=$(remote id -u)
+    [[ $uid =~ ^[0-9]+$ ]]
+    connect "$D/pulse:/run/user/$uid/pulse/native"
+    source=$(pactl -s "unix:$D/pulse" get-default-source)
+    [[ -n $source && $source != *.monitor ]] || { echo 'Select a real microphone on the iMac first.' >&2; exit 1; }
+    name="prismswitch_mic_${host//[^a-zA-Z0-9_]/_}"
+    module=$(pactl load-module module-tunnel-source "server=unix:$D/pulse" "source=$source" "source_name=$name" "source_properties=\"node.description='Microphone iMac ($host)' device.description='Microphone iMac ($host)' priority.session=100\"" rate=48000 channels=2 latency_msec=80)
+    # WirePlumber ranks the shared source below physical microphones. A saved
+    # explicit user preference is respected rather than overwritten on reconnect.
+    echo "Microphone available: $name (select in your application)."
+else
+    if ! $managed; then sudo -n true 2>/dev/null || sudo -v; fi
+    for mod in vhci_hcd uvcvideo; do
+        [[ -d /sys/module/$mod ]] || sudo -n modprobe "$mod"
+    done
+    # Do not export arbitrary USB devices. iSight only; ensure exactly one match.
+    # shellcheck disable=SC2016
+    bus=$(remote 'for d in /sys/bus/usb/devices/*; do if [ "$(cat "$d/idVendor" 2>/dev/null)" = 05ac ] && [ "$(cat "$d/idProduct" 2>/dev/null)" = 8502 ]; then basename "$d"; fi; done; true')
+    [[ $bus =~ ^[0-9]+-[0-9]+(\.[0-9]+)*$ ]] || { echo 'Expected exactly one supported iSight (05ac:8502).' >&2; exit 1; }
+    remote 'test -x /usr/local/libexec/prismswitch/camera-lease'
+    # A remote lease owns the transient loopback-only server; its lifetime is
+    # coupled to SSH, not to an arbitrary local terminal.
+    unit="prismswitch-usbip-$$"
+    connect '127.0.0.1:32400:127.0.0.1:3240' "/usr/local/libexec/prismswitch/camera-lease $bus $unit"
+    ready=false
+    for _ in {1..20}; do
+        if remote "systemctl is-active --quiet $unit"; then ready=true; break; fi
+        kill -0 "$master" 2>/dev/null || exit 1
+        sleep .25
+    done
+    $ready || { echo 'USB/IP server did not start' >&2; exit 1; }
+    addr=$(ssh -G "$host" 2>/dev/null | awk '$1=="hostname"{print $2;exit}')
+    # shellcheck disable=SC2016
+    if timeout 3 bash -c 'exec 3<>/dev/tcp/$1/3240' _ "$addr" 2>/dev/null; then
+        echo 'Refusing to export: raw USB/IP port is reachable.' >&2; exit 1
+    fi
+    remote "sudo -n usbip bind -b $bus"
+    sudo -n usbip --tcp-port 32400 attach -r 127.0.0.1 -b "$bus"
+    for _ in {1..20}; do
+        port=$(sudo -n usbip port | awk -v url="usbip://127.0.0.1:32400/$bus" '/^Port /{p=$2;sub(/:$/,"",p)} index($0,url){print p+0;exit}')
+        [[ -n $port ]] && break
+        sleep .25
+    done
+    [[ -n $port ]] || { echo 'Unable to identify attached USB/IP port.' >&2; exit 1; }
+    echo "iSight attached to USB/IP port $port. Prefer MJPEG 640x480 at 10 fps on Wi-Fi."
+fi
+if $managed; then
+    echo 'Managed sharing active until the SSH session or display mode ends.'
+    wait "$master" || true
+    exit 1
+fi
+echo 'Sharing is active. Press Enter or Ctrl+C to disconnect.'
+read -r _ || true

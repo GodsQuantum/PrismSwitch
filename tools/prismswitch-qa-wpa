@@ -1,0 +1,120 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Isolated VM only: mac80211_hwsim, WPA2-CCMP and a synthetic local profile.
+# No physical radio, host networking, installed credentials or AP access.
+set -Eeuo pipefail
+export LC_ALL=C PATH=/usr/local/bin:/usr/bin
+umask 077
+expected=${1:-}
+[[ $expected == pass || $expected == missing-ccm ]]
+[[ -f /etc/initrd-release && $(id -u) == 0 ]]
+[[ $(systemd-detect-virt) == qemu || $(systemd-detect-virt) == kvm ]]
+[[ $(cat /sys/class/dmi/id/product_name) == iMac11,1 ]]
+test "$(ls -A /sys/class/net)" = lo
+dir=$(mktemp -d /run/prism-wpa-qa.XXXXXX)
+ap="" sta="" connection="" pid=""
+cleanup() {
+    rc=$?
+    trap - EXIT
+    if [[ -s $dir/ap.log ]]; then tail -35 "$dir/ap.log"; fi
+    if [[ -s $dir/nm.log ]]; then cat "$dir/nm.log"; fi
+    journalctl -k -b -n 35 --no-pager -o cat || :
+    journalctl -b -u wpa_supplicant -u NetworkManager -n 50 --no-pager -o cat || :
+    if [[ -n $connection ]]; then nmcli --wait 5 connection delete "$connection" >/dev/null 2>&1 || :; fi
+    if [[ -n $pid ]]; then kill "$pid" 2>/dev/null || :; fi
+    rm -rf -- "$dir"
+    exit "$rc"
+}
+trap cleanup EXIT
+if modprobe -n -q ccm; then
+    [[ $expected == pass ]]
+    echo PRISM_WPA_CCM_PRESENT
+else
+    [[ $expected == missing-ccm ]]
+    echo PRISM_WPA_CCM_ABSENT
+fi
+modprobe mac80211
+insmod /etc/prism-qa/mac80211_hwsim.ko.zst radios=2
+udevadm settle --timeout=10
+mapfile -t radios < <(for p in /sys/class/net/wlan*; do
+    [[ -d $p && -L $p/phy80211 ]] && basename "$p"
+done)
+[[ ${#radios[@]} == 2 ]]
+ap=${radios[0]}
+sta=${radios[1]}
+# Radio creation is entirely inside this isolated guest.
+nmcli --wait 5 device set "$ap" managed no
+nmcli --wait 5 device set "$sta" managed yes
+nmcli radio wifi on
+ip link set "$ap" up
+cat >"$dir/ap.conf" <<'CONF'
+ctrl_interface=/run/prism-qa-ap
+ap_scan=2
+network={
+    ssid="PrismSwitch-QA"
+    mode=2
+    frequency=2412
+    proto=RSN
+    key_mgmt=WPA-PSK
+    pairwise=CCMP
+    group=CCMP
+    psk="prismswitch-fixture-only"
+}
+CONF
+wpa_supplicant -D nl80211 -i "$ap" -c "$dir/ap.conf" -f "$dir/ap.log" >"$dir/ap.stdout" 2>&1 &
+pid=$!
+ap_ready=0
+for ((i=0;i<40;i++)); do
+    if grep -Fq AP-ENABLED "$dir/ap.log" 2>/dev/null; then ap_ready=1; break; fi
+    kill -0 "$pid" 2>/dev/null || break
+    sleep .25
+done
+if [[ $ap_ready == 0 ]]; then
+    cat "$dir/ap.stdout"
+    [[ $expected == missing-ccm ]]
+    grep -Ei 'key addition failed|failed to set.*key|failed to install.*key|failed to set encryption' "$dir/ap.log" "$dir/ap.stdout"
+    echo PRISM_WPA_MISSING_CCM_REPRODUCED
+    exit 0
+fi
+echo PRISM_WPA_AP_READY
+connection=PrismSwitch-QA
+nmcli --wait 5 connection add type wifi ifname "$sta" con-name "$connection" ssid PrismSwitch-QA \
+    wifi-sec.key-mgmt wpa-psk wifi-sec.proto rsn wifi-sec.pairwise ccmp wifi-sec.group ccmp \
+    wifi-sec.psk prismswitch-fixture-only ipv4.method manual ipv4.addresses 192.0.2.2/24 \
+    ipv6.method disabled connection.autoconnect no
+if nmcli --wait 25 connection up "$connection" ifname "$sta" >"$dir/nm.log" 2>&1; then
+    [[ $expected == pass ]]
+    nmcli -g GENERAL.STATE device show "$sta" | grep -Eq '^100([[:space:]]|$)'
+    grep -Eq '^name[[:space:]]*:[[:space:]]*ccm\(aes\)$' /proc/crypto
+    ip -4 -o address show dev "$sta" | grep -Fq '192.0.2.2/24'
+    echo PRISM_WPA_ASSOCIATION_PASS
+    if [[ -f /etc/prism-qa/auto-ready ]]; then
+        # The guest has no physical microphone or SMC. Substitute those
+        # two hardware observations only; the actual WPA, firewall, SSH,
+        # timer and systemd service are used without modification.
+        mapfile -t plan </etc/prismswitch/ram-build.conf
+        uid=${plan[6]}
+        user=${plan[5]}
+        pulse() {
+            runuser -u "$user" -- env XDG_RUNTIME_DIR="/run/user/$uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" pactl "$@"
+        }
+        systemctl start prismswitch-ram-ready.service
+        systemctl is-active --quiet prismswitch-ram-trial.timer
+        echo PRISM_NATIVE_READY_NO_HARDWARE_REFUSED
+        pulse load-module module-null-sink sink_name=prism_qa_sink >/dev/null
+        pulse load-module module-remap-source master=prism_qa_sink.monitor source_name=prism_qa_mic >/dev/null
+        pulse set-default-source prism_qa_mic
+        mkdir -p /run/prismswitch
+        (umask 077; printf '{}\n' >/run/prismswitch/instant-owned.json)
+        printf 'on\n' >/run/prismswitch-display-mode
+        systemctl start prismswitch-ram-ready.service
+        systemctl is-active --quiet prismswitch-ram-ready.service
+        if systemctl is-active --quiet prismswitch-ram-trial.timer; then exit 1; fi
+        rm -f /run/prismswitch/instant-owned.json /run/prismswitch-display-mode
+        echo PRISM_NATIVE_AUTO_READY_PASS
+    fi
+else
+    rc=$?
+    [[ $expected == missing-ccm && $rc == 4 ]]
+    echo PRISM_WPA_MISSING_CCM_REPRODUCED
+fi

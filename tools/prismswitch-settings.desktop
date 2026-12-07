@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=PrismSwitch Settings
+Name[fr]=Réglages PrismSwitch
+Name[zh_CN]=PrismSwitch 设置
+Comment=Configure keyboard shortcuts and monitor startup
+Comment[fr]=Configurer les raccourcis et le démarrage moniteur
+Exec=/usr/local/bin/prismswitch-settings
+Icon=prismswitch
+Terminal=false
+Categories=Settings;HardwareSettings;

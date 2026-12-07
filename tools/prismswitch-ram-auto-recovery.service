@@ -1,0 +1,8 @@
+[Unit]
+Description=Return from a failed automatic RAM transition
+AssertPathExists=/etc/initrd-release
+ConditionKernelCommandLine=prismswitch.ram_auto=1
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/prismswitch/ram-trial-recover
+TimeoutStartSec=90s

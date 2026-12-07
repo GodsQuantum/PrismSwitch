@@ -1,0 +1,64 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Failure-only, deliberately non-secret status on the qualified local ESP.
+set -Eeuo pipefail
+export LC_ALL=C PATH=/usr/local/bin:/usr/bin
+umask 077
+[[ -f /etc/initrd-release && $(id -u) == 0 ]]
+grep -qwF prismswitch.ram=1 /proc/cmdline
+phase=${1:-}
+rc=${2:-0}
+[[ $phase =~ ^(trial-timeout|preflight|discover-root|clean-superblocks|identity-and-policy|validate-and-detach)$ && $rc =~ ^[0-9]{1,3}$ ]]
+read -r uuid </etc/prismswitch/ram-trial-esp.conf
+[[ $uuid =~ ^[A-F0-9]{4}-[A-F0-9]{4}$ ]]
+found=$(timeout -k 1s 3s blkid -c /dev/null -t "UUID=$uuid" -o device)
+[[ $found =~ ^/dev/(sd[a-z]+[0-9]*|nvme[0-9]+n[0-9]+p[0-9]+)$ && -b $found ]]
+[[ $(blkid -s TYPE -o value "$found") == vfat ]]
+[[ $(blkid -s UUID -o value "$found") == "$uuid" ]]
+if findmnt -rn -S "$found" >/dev/null; then exit 1; fi
+dir=$(mktemp -d /run/prism-ram-esp.XXXXXX)
+mounted=0
+cleanup() {
+    if (( mounted )); then rm -f -- "$dir/prismswitch-ram-trial.status.new"; umount "$dir" || return; fi
+    rmdir "$dir"
+}
+trap cleanup EXIT
+mount -t vfat -o rw,nosuid,nodev,noexec,umask=077 "$found" "$dir"
+mounted=1
+[[ $(findmnt -n -o UUID --mountpoint "$dir") == "$uuid" ]]
+tmp="$dir/prismswitch-ram-trial.status.new"
+out="$dir/prismswitch-ram-trial.status"
+{
+    printf 'format=1\nphase=%s\nrc=%s\n' "$phase" "$rc"
+    printf 'boot_id='; cat /proc/sys/kernel/random/boot_id
+    if [[ $phase == trial-timeout ]]; then
+        for unit in prismswitch-instant.service prismswitch-instant-recovery.service prismswitch-ram-handoff.service ufw.service NetworkManager.service wpa_supplicant.service prismswitch-ram-wifi.service sshd.service prismswitch-thermal-check.service; do
+            printf '[%s]\n' "$unit"
+            timeout 2s systemctl show -p ActiveState -p SubState -p Result -p ExecMainCode -p ExecMainStatus "$unit" || :
+        done
+        if [[ -f /run/prismswitch/ram-wifi.result ]]; then
+            grep -Ex '(waiting|device-not-ready|already-connected|profile-missing|profile-ineligible|activation-ok|activation-error-[0-9]{1,3})' /run/prismswitch/ram-wifi.result || :
+        fi
+        printf 'wifi_radio='; timeout 2s nmcli -t -f WIFI-HW,WIFI radio || :
+        for net in /sys/class/net/*; do
+            [[ -d $net ]] || continue
+            name=${net##*/}
+            [[ $name =~ ^[A-Za-z0-9_.-]{1,32}$ ]] || continue
+            printf '[interface:%s]\n' "$name"
+            printf 'operstate='; cat "$net/operstate" || :
+            if [[ -L $net/device/driver ]]; then
+                driver=$(readlink "$net/device/driver")
+                printf 'driver=%s\n' "${driver##*/}"
+            fi
+            if [[ -d $net/wireless || -L $net/phy80211 ]]; then
+                printf 'scan_count='; timeout 3s nmcli -t -f CHAN,FREQ,SIGNAL device wifi list --rescan no ifname "$name" 2>/dev/null | wc -l || :
+            fi
+            timeout 2s nmcli -g GENERAL.STATE,GENERAL.REASON device show "$name" 2>/dev/null | awk 'match($0,/^[0-9]+/){print "nm_code=" substr($0,RSTART,RLENGTH)}' || :
+        done
+    fi
+} >"$tmp"
+[[ $(stat -c %s "$tmp") -le 16384 ]]
+sync -f "$tmp"
+mv -f "$tmp" "$out"
+sync -f "$out"
+echo 'PRISM_RAM_PERSISTED_STATUS'

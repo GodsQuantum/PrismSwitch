@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Deploy the client to a source that has already established reciprocal SSH trust.
+set -euo pipefail
+[[ $(id -u) != 0 ]] || { echo 'Run as the iMac desktop user, not root.' >&2; exit 1; }
+usage() { echo 'Usage: prismswitch-pair-source SOURCE_SSH_HOST IMAC_SSH_HOST [--no-mic] [--no-camera]'; exit 2; }
+[[ $# -ge 2 && $1 =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ && $2 =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]] || usage
+source=$1 imac=$2; shift 2
+for opt in "$@"; do case $opt in --no-mic|--no-camera) ;; *) usage;; esac; done
+here=$(cd -- "$(dirname -- "$0")" && pwd)
+if [[ ! -f $here/prismswitch-share ]]; then here=/usr/local/share/prismswitch/client; fi
+remote() { ssh -o BatchMode=yes -o ConnectTimeout=8 "$source" "$@"; }
+# Only this temporary directory is written; client install is explicit and
+# runs as the target desktop user. The receiving host must trust the iMac.
+# shellcheck disable=SC2016
+stage=$(remote 'mktemp -d "${TMPDIR:-/tmp}/prismswitch-client.XXXXXXXX"')
+[[ $stage =~ ^/[a-zA-Z0-9._/-]+/prismswitch-client\.[a-zA-Z0-9]+$ ]] || exit 1
+cleanup() { remote "rm -f -- '$stage/prismswitch-source' '$stage/prismswitch-share' '$stage/prismswitch-dp-audio'; rmdir -- '$stage'" >/dev/null 2>&1 || true; }
+trap cleanup EXIT
+for name in prismswitch-share prismswitch-source prismswitch-dp-audio; do
+    remote "install -m755 /dev/stdin '$stage/$name'" < "$here/$name"
+done
+remote "'$stage/prismswitch-source' install '$imac' $*"

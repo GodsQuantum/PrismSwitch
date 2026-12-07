@@ -1,5 +1,7 @@
 # Technical and recovery guide
 
+Optional [Instant Monitor / Ultra Eco](INSTANT_MONITOR.md): qualification, supported startup behavior and distribution-specific limits.
+
 ## Architecture
 
 The native Rust controller uses a locked Cargo dependency graph. The upstream SmcDumpKey.c helper uses x86 I/O ports and is unchanged. PrismSwitch holds an advisory lock, reads MVHR through the bound applesmc driver, briefly unbinds that driver for a routing write, requests MVHR 0/1 and MVMR 2, retries transient failures, and always attempts to rebind. MVHR is the requested routing state, not proof of visible pixels. The shared kernel key selector is restored after status reads. The controller checks automatic SMC fan control and minimum RPM before and after routing, refuses manual fan modes and attempts driver rebind through a recovery guard. SIGINT/SIGTERM/SIGHUP request a safe transaction exit; SIGKILL and power loss cannot be recovered by a process guard. Concurrent SMC utilities must not access the device while switching.
@@ -7,6 +9,8 @@ The native Rust controller uses a locked Cargo dependency graph. The upstream Sm
 The Rust power controller captures exact original CPU control values and explicitly chosen running user services in a root-owned runtime state file. Failed transitions roll back; unsuccessful rollback retains state for retry. The sleep inhibitor is a transient systemd unit, not a polling daemon. Keyd is optional and uses physical keyboard events without needing a graphical login.
 
 ## Configurable profiles
+
+The optional shortcut action `ultra-eco` is reserved for requesting a qualified RAM boot; it is not an ordinary named power profile. If an old custom profile has that name, rename it and its shortcut before enabling the new action. The action verifies the RAM entry and requests the native local desktop restart dialog without invoking reboot as root. The clean-shutdown hook performs the final verification. Unsupported desktops can use the normal restart menu.
 
 Configuration: /etc/prismswitch/config.json. Run the interactive wizard or edit as root, validate, and regenerate bindings. Names must use lowercase ASCII letters, digits, underscore or hyphen. Shortcut combinations need two or more distinct modifiers (Ctrl, Alt, Shift, Super) and a letter, digit or F1–F12. Duplicate chords, including modifier aliases, are rejected. Pause only user services you actually want stopped; never audio, keyboard handling, networking or safety/thermal services. Do not run another power-management tool that overrides CPU settings while a profile is active.
 

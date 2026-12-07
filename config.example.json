@@ -1,6 +1,8 @@
 {
   "allow_experimental": false,
   "blank_internal": false,
+  "audio_passthrough": false,
+  "audio_dsp": false,
   "user": "",
   "shortcuts": {"toggle": "Ctrl+Alt+M", "eco": "Ctrl+Alt+E"},
   "profiles": {

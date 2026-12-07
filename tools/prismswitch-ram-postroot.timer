@@ -1,0 +1,17 @@
+[Unit]
+Description=PrismSwitch one-shot post-root trial recovery
+DefaultDependencies=no
+ConditionKernelCommandLine=prismswitch.ram=1
+ConditionKernelCommandLine=prismswitch.ram_trial=1
+ConditionPathExists=!/etc/initrd-release
+IgnoreOnIsolate=yes
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Timer]
+OnActiveSec=3min
+AccuracySec=1s
+Unit=prismswitch-ram-postroot.service
+
+[Install]
+WantedBy=sysinit.target

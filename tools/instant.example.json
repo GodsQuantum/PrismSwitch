@@ -1,0 +1,10 @@
+{
+  "enabled": false,
+  "button_acpi_id": "LNXPWRBN:00",
+  "additional_button_acpi_ids": [],
+  "button_key": 116,
+  "network_unit": "NetworkManager.service",
+  "ssh_unit": "sshd.service",
+  "cpu_profile": null,
+  "pm": null
+}

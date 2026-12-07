@@ -1,0 +1,8 @@
+[Unit]
+Description=PrismSwitch automatic SMC thermal verification
+After=systemd-udev-trigger.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/prismswitch instant-thermal-check
+TimeoutStartSec=45s

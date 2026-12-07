@@ -1,0 +1,32 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+set -Eeuo pipefail
+export LC_ALL=C PATH=/usr/local/bin:/usr/bin
+[[ ! -e /etc/initrd-release && $(id -u) == 0 ]]
+for flag in prismswitch.ram=1 prismswitch.ram_trial=1 prismswitch.ram_auto=1; do
+    grep -qwF "$flag" /proc/cmdline
+done
+# The qualified handoff has already checked the expected subvolume.
+# Confirm the installed root independently without assuming Btrfs/@.
+read -ra args </proc/cmdline
+roots=()
+for arg in "${args[@]}"; do
+    if [[ $arg == root=UUID=* ]]; then roots+=("${arg#root=UUID=}"); fi
+done
+[[ ${#roots[@]} == 1 && ${roots[0]} =~ ^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$ ]]
+[[ $(findmnt -n -o UUID --mountpoint /) == "${roots[0]}" ]]
+case "$(findmnt -n -o FSTYPE --mountpoint /)" in
+    ext4|xfs) [[ $(findmnt -n -o FSROOT --mountpoint /) == / ]];;
+    btrfs) [[ $(findmnt -n -o FSROOT --mountpoint /) == /* ]];;
+    *) exit 1;;
+esac
+[[ ! -e /run/prismswitch/instant-owned.json && ! -e /run/prismswitch/ram-handoff-request ]]
+for unit in display-manager.service NetworkManager.service sshd.service ufw.service prismswitch-thermal-check.service prismswitch-ram-drm-check.service; do
+    systemctl is-active --quiet "$unit"
+done
+iptables -S INPUT | grep -Fx -- '-P INPUT DROP' >/dev/null
+ip6tables -S INPUT | grep -Fx -- '-P INPUT DROP' >/dev/null
+systemctl is-active --quiet prismswitch-ram-postroot.timer
+[[ $(systemctl show -p ActiveState --value prismswitch-ram-postroot.service) == inactive ]]
+systemctl stop prismswitch-ram-postroot.timer
+echo PRISM_RAM_POSTROOT_READY_ACK

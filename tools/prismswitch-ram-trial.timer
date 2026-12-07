@@ -1,0 +1,6 @@
+[Unit]
+Description=One-shot RAM boot trial fallback
+[Timer]
+OnActiveSec=4min
+AccuracySec=1s
+Unit=prismswitch-ram-trial.service

@@ -2,6 +2,7 @@
 use crate::{config::Config, os::*};
 use anyhow::{bail, ensure, Context, Result};
 use std::{
+    collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
 };
@@ -61,26 +62,53 @@ pub fn device(sys: &Path, c: &Config) -> Result<PathBuf> {
     );
     Ok(ds[0].clone())
 }
-pub fn native(dev: &Path) -> Result<Mode> {
+// The applesmc key selector is shared, not a per-file cursor. The caller
+// must hold the PrismSwitch transaction lock; unrelated selector users
+// must not run concurrently. This uses only the bound driver's read ABI.
+fn named_keys(dev: &Path, wanted: &[&str]) -> Result<BTreeMap<String, Vec<u8>>> {
     let index = dev.join("key_at_index");
     let old = read(&index)?;
-    let result = (|| -> Result<Mode> {
+    let result = (|| -> Result<BTreeMap<String, Vec<u8>>> {
         let count = read(dev.join("key_count"))?.parse::<u32>()?;
         ensure!(count > 0 && count <= 16384, "invalid SMC key count");
+        let mut found = BTreeMap::new();
         for n in 0..count {
-            write(&index, n.to_string())?;
-            if read(dev.join("key_at_index_name"))? == "MVHR" {
-                return match fs::read(dev.join("key_at_index_data"))?.as_slice() {
-                    [0] => Ok(Mode::Internal),
-                    [1] => Ok(Mode::External),
-                    _ => bail!("unexpected MVHR value"),
-                };
+            // Readback is also needed during recovery after SIGINT/SIGTERM.
+            // Do not let the cancellation flag suppress that reconciliation.
+            let selector = n.to_string();
+            write(&index, &selector)?;
+            let name = read(dev.join("key_at_index_name"))?;
+            if !wanted.contains(&name.as_str()) {
+                continue;
+            }
+            let bytes = fs::read(dev.join("key_at_index_data"))?;
+            ensure!(
+                read(&index)? == selector && read(dev.join("key_at_index_name"))? == name,
+                "SMC selector changed during read; retry without concurrent SMC utilities"
+            );
+            ensure!(
+                found.insert(name, bytes).is_none(),
+                "duplicate SMC key during scan"
+            );
+            if found.len() == wanted.len() {
+                break;
             }
         }
-        bail!("MVHR key not found")
+        Ok(found)
     })();
     write(&index, old).context("restore shared SMC key selector")?;
     result
+}
+pub fn native(dev: &Path) -> Result<Mode> {
+    let keys = named_keys(dev, &["MVHR"])?;
+    match keys.get("MVHR").context("MVHR key not found")?.as_slice() {
+        [0] => Ok(Mode::Internal),
+        [1] => Ok(Mode::External),
+        _ => bail!("unexpected MVHR value"),
+    }
+}
+pub fn mux_snapshot(dev: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
+    named_keys(dev, &["MVHR", "MVDS", "MVMS"])
 }
 fn smc(args: &[&str]) -> Result<String> {
     use std::process::Command;
@@ -128,7 +156,9 @@ fn fan_floors(sys: &Path) -> Result<Vec<(String, String)>> {
                 bail!("cannot verify automatic SMC fan control");
             }
             let label = read(h.join(format!("fan{i}_label")))?;
-            fans.push((label, read(&min)?));
+            let floor = read(&min)?;
+            ensure!(floor.parse::<u32>()? > 0, "invalid SMC fan minimum");
+            fans.push((label, floor));
         }
     }
     ensure!(!fans.is_empty(), "cannot verify SMC fan controls");
@@ -148,6 +178,42 @@ fn verify_fans(sys: &Path, original: &[(String, String)]) -> Result<()> {
             "SMC fan minimum dropped for {label}"
         );
     }
+    Ok(())
+}
+pub fn verify_automatic_fans(sys: &Path) -> Result<()> {
+    fan_floors(sys).map(|_| ())
+}
+pub fn valid_smc_name(name: &str) -> bool {
+    name.strip_prefix("applesmc.")
+        .is_some_and(|suffix| !suffix.is_empty() && suffix.bytes().all(|b| b.is_ascii_digit()))
+}
+pub fn recover_binding(sys: &Path, c: &Config, name: &str) -> Result<()> {
+    ensure!(
+        valid_smc_name(name),
+        "invalid previously qualified SMC device"
+    );
+    let driver = sys.join("bus/platform/drivers/applesmc");
+    let dev = driver.join(name);
+    if !dev.exists() {
+        // Rebind only a platform device that the transaction qualified and
+        // recorded before unbind, never probe an unknown SMC.
+        ensure!(
+            sys.join("bus/platform/devices").join(name).exists(),
+            "original platform SMC missing"
+        );
+        let model = read(sys.join("class/dmi/id/product_name"))?;
+        ensure!(
+            model == "iMac11,1"
+                || (c.allow_experimental && ["iMac11,3", "iMac10,1"].contains(&model.as_str())),
+            "unsupported SMC model"
+        );
+        Rebind {
+            driver,
+            dev: dev.clone(),
+        }
+        .restore()?;
+    }
+    ensure!(device(sys, c)? == dev, "SMC rebind identity mismatch");
     Ok(())
 }
 struct Rebind {
@@ -385,6 +451,26 @@ mod hardware_fixture_tests {
         let f = Fixture::new();
         let dev = f.native_fixture(2);
         assert!(native(&dev).is_err());
+        assert_eq!(read(dev.join("key_at_index")).unwrap(), "4");
+    }
+    #[test]
+    fn mux_snapshot_missing_keys_and_restore() {
+        let f = Fixture::new();
+        let dev = f.native_fixture(1);
+        f.put("smc/key_count", b"1");
+        f.put("smc/key_at_index", b"0");
+        let keys = mux_snapshot(&dev).unwrap();
+        assert_eq!(keys.get("MVHR"), Some(&vec![1]));
+        assert!(!keys.contains_key("MVDS"));
+        assert!(!keys.contains_key("MVMS"));
+        assert_eq!(read(dev.join("key_at_index")).unwrap(), "0");
+    }
+    #[test]
+    fn mux_snapshot_restores_selector_on_read_error() {
+        let f = Fixture::new();
+        let dev = f.native_fixture(1);
+        fs::remove_file(dev.join("key_at_index_data")).unwrap();
+        assert!(mux_snapshot(&dev).is_err());
         assert_eq!(read(dev.join("key_at_index")).unwrap(), "4");
     }
     #[test]

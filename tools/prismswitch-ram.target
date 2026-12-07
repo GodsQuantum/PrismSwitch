@@ -1,0 +1,6 @@
+[Unit]
+Description=PrismSwitch experimental RAM Monitor (initrd only)
+AssertPathExists=/etc/initrd-release
+Requires=basic.target
+Wants=prismswitch-instant.service
+After=basic.target prismswitch-instant.service

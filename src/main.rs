@@ -1,8 +1,18 @@
 // SPDX-License-Identifier: GPL-2.0-only
+mod audio;
 mod config;
 mod hardware;
+mod instant;
+mod instant_boot;
+mod instant_input;
+mod instant_pm;
+mod instant_probe;
+mod instant_ram;
 mod os;
+mod peripherals;
 mod power;
+mod settings;
+mod ultra;
 use anyhow::{bail, ensure, Result};
 use config::Config;
 use hardware::Mode;
@@ -15,7 +25,7 @@ const LOCK: &str = "/run/lock/prismswitch.lock";
 const KEYD: &str = "/etc/keyd/prismswitch.conf";
 
 fn usage() {
-    println!("PrismSwitch {} — Two inputs. One screen.\nUsage: prismswitch <status|on|off|toggle|kick|profile NAME|restore|configure [--no-hotkeys]|hotkeys-install|validate|keyd-config>\nUse sudo for hardware, configuration and power actions.",env!("CARGO_PKG_VERSION"));
+    println!("PrismSwitch {} — Two inputs. One screen.\nUsage: prismswitch <status|on|off|toggle|kick|profile NAME|restore|configure [--no-hotkeys]|hotkeys-install|validate|keyd-config|audio-sync|watch-mode|instant-probe|instant-smc|instant-pm-plan|instant-replay|instant-input-test ACPI_ID KEY_CODE [ACPI_ID...]|instant-inhibitor-test|instant-ram-plan|instant-device-wait PATH SECONDS|instant-thermal-check|instant-ram-handoff|ultra-eco|settings-read|settings-apply-shortcuts|instant-monitor|instant-cleanup|instant-recover|instant-computer>\nUse sudo for hardware, configuration and power actions.",env!("CARGO_PKG_VERSION"));
 }
 fn root_required() -> Result<()> {
     ensure!(root(), "run this command with sudo");
@@ -29,11 +39,49 @@ fn config_write(c: &Config) -> Result<()> {
 }
 fn install_hotkeys(c: &Config) -> Result<()> {
     let path = Path::new(KEYD);
+    let old = match fs::symlink_metadata(path) {
+        Ok(_) => {
+            let bytes = instant_boot::secure_read(path)?;
+            ensure!(
+                bytes.starts_with(b"# PrismSwitch: physical shortcuts;"),
+                "unmanaged keyd configuration"
+            );
+            Some(bytes)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e.into()),
+    };
+    let was_active = active("systemctl", &["is-active", "--quiet", "keyd.service"]);
+    if c.shortcuts.is_empty() {
+        if let Some(bytes) = old {
+            fs::remove_file(path)?;
+            if was_active {
+                if let Err(e) = exec("keyd", &["reload"], 15) {
+                    atomic(path, &bytes, 0o644)?;
+                    exec("keyd", &["reload"], 15)?;
+                    return Err(e);
+                }
+            }
+        }
+        println!("PrismSwitch keyboard bindings disabled");
+        return Ok(());
+    }
     ensure!(
         !dirs(path.parent().unwrap(), "")
             .iter()
             .any(|p| p.extension().is_some_and(|s| s == "conf") && p != path),
         "existing keyd configuration; use configure --no-hotkeys and merge keyd-config manually"
+    );
+    // Record activation state before the only branch that may enable a
+    // service. Refuse an unmanaged/masked unit rather than changing it.
+    let enabled = exec(
+        "systemctl",
+        &["show", "-p", "UnitFileState", "--value", "keyd.service"],
+        5,
+    )?;
+    ensure!(
+        matches!(enabled.as_str(), "enabled" | "disabled"),
+        "keyd must be installed as a regular unit"
     );
     let text = c.keyd()?;
     let check = Path::new("/run/prismswitch/keyd-check.conf");
@@ -41,14 +89,19 @@ fn install_hotkeys(c: &Config) -> Result<()> {
     let result = exec("keyd", &["check", check.to_str().unwrap()], 10);
     let _ = fs::remove_file(check);
     result?;
-    let old = fs::read(path).ok();
-    let was_active = active("systemctl", &["is-active", "--quiet", "keyd.service"]);
     atomic(path, text.as_bytes(), 0o644)?;
     let result = if was_active {
         exec("keyd", &["reload"], 15)
     } else {
         exec("systemctl", &["enable", "--now", "keyd.service"], 20)
     };
+    let result = result.and_then(|_| {
+        ensure!(
+            active("systemctl", &["is-active", "--quiet", "keyd.service"]),
+            "keyd not active"
+        );
+        Ok(())
+    });
     if let Err(e) = result {
         if let Some(bytes) = old {
             atomic(path, &bytes, 0o644)?;
@@ -56,7 +109,13 @@ fn install_hotkeys(c: &Config) -> Result<()> {
             fs::remove_file(path)?;
         }
         if was_active {
-            let _ = exec("keyd", &["reload"], 15);
+            exec("keyd", &["reload"], 15)?;
+        } else {
+            // Restore the exact prior service state if activation failed.
+            exec("systemctl", &["stop", "keyd.service"], 20)?;
+            if enabled == "disabled" {
+                exec("systemctl", &["disable", "keyd.service"], 20)?;
+            }
         }
         return Err(e);
     }
@@ -102,6 +161,70 @@ fn run() -> Result<()> {
             println!("prismswitch {}", env!("CARGO_PKG_VERSION"));
             return Ok(());
         }
+        ["watch-mode"] => return peripherals::watch(),
+        ["instant-probe"] => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&instant_probe::probe(
+                    Path::new("/sys"),
+                    Path::new("/proc")
+                ))?
+            );
+            return Ok(());
+        }
+        ["instant-pm-plan"] => return instant_pm::preview(),
+        ["instant-ram-plan"] => return instant_ram::plan(),
+        ["instant-thermal-check"] => {
+            root_required()?;
+            let _lock = lock(Path::new(LOCK))?;
+            let c = config::load(Path::new(CONFIG))?;
+            let sys = Path::new("/sys");
+            hardware::device(sys, &c)?;
+            hardware::verify_automatic_fans(sys)?;
+            println!("PrismSwitch native automatic SMC fan control verified");
+            return Ok(());
+        }
+        ["instant-device-wait", device, seconds] => {
+            return os::udev_wait_initialized(device, seconds.parse()?)
+        }
+        ["ultra-eco"] => return ultra::request(Path::new(CONFIG)),
+        ["settings-read"] => return settings::read(Path::new(CONFIG)),
+        ["settings-apply-shortcuts"] => {
+            root_required()?;
+            let _lock = lock(Path::new(LOCK))?;
+            ensure!(!instant_boot::owned() && !Path::new(STATE).exists()
+                && !Path::new("/etc/initrd-release").exists(),
+                "return to the installed desktop and restore the active profile before editing shortcuts");
+            return settings::apply(Path::new(CONFIG), install_hotkeys);
+        }
+
+        ["instant-ram-handoff"] => return instant_ram::handoff(Path::new(STATE), Path::new(LOCK)),
+        ["instant-inhibitor-test"] => return instant_boot::inhibitor_test(),
+        ["instant-monitor"] => {
+            return instant_boot::monitor(Path::new(CONFIG), Path::new(STATE), Path::new(LOCK))
+        }
+        ["instant-cleanup"] => return instant_boot::cleanup(Path::new(STATE), Path::new(LOCK)),
+        ["instant-recover"] => {
+            return instant_boot::recover(Path::new(STATE), Path::new(LOCK), false)
+        }
+        ["instant-computer"] => {
+            return instant_boot::recover(Path::new(STATE), Path::new(LOCK), true)
+        }
+        ["instant-input-test", acpi, key, extra @ ..] => {
+            instant_boot::input_test_gate()?;
+            if extra.is_empty() {
+                return instant_input::Button::open(acpi, key.parse()?)?.wait();
+            }
+            let extra = extra.iter().map(|id| (*id).into()).collect::<Vec<String>>();
+            return instant_input::wait_buttons(instant_input::open_buttons(
+                acpi,
+                &extra,
+                key.parse()?,
+            )?);
+        }
+        ["instant-replay"] => {
+            return instant::replay(std::io::stdin().lock(), std::io::stdout().lock())
+        }
         ["validate"] => {
             config::load(Path::new(CONFIG))?;
             println!("Configuration valid");
@@ -116,6 +239,8 @@ fn run() -> Result<()> {
         | ["off"]
         | ["toggle"]
         | ["kick"]
+        | ["audio-sync"]
+        | ["instant-smc"]
         | ["restore"]
         | ["profile", _]
         | ["configure"]
@@ -128,6 +253,15 @@ fn run() -> Result<()> {
     }
     root_required()?;
     let _lock = lock(Path::new(LOCK))?;
+    if instant_boot::owned() {
+        match a.as_slice() {
+            ["kick"] | ["audio-sync"] => return instant_boot::headless_action(a[0]),
+            ["status"] | ["instant-smc"] => {}
+            _ => bail!(
+                "Instant Monitor owns the hardware; use instant-computer to return to the desktop"
+            ),
+        }
+    }
     let sys = Path::new("/sys");
     let state_path = Path::new(STATE);
     if a == ["restore"] {
@@ -141,78 +275,134 @@ fn run() -> Result<()> {
         _ => {}
     }
     let dev = hardware::device(sys, &c)?;
+    if a == ["instant-smc"] {
+        let keys = hardware::mux_snapshot(&dev)?;
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "schema": 1, "raw_mux_keys": keys,
+                "note": "Raw bytes only. Missing keys are not supported or not exposed. MVDS/MVMS link semantics require hardware validation."
+            }))?
+        );
+        return Ok(());
+    }
     let current = hardware::native(&dev)?;
     let state = power::state(state_path)?;
-    match a.as_slice() {
-        ["status"] => {
-            println!(
-                "TDM={} profile={}{}",
-                current.as_str(),
-                state
-                    .as_ref()
-                    .map(|s| s.profile.as_str())
-                    .unwrap_or("normal"),
-                if state.as_ref().is_some_and(|s| !s.active) {
-                    " (incomplete)"
-                } else {
-                    ""
-                }
-            );
-            ensure!(
-                !state.as_ref().is_some_and(|s| !s.active),
-                "incomplete profile; run restore"
-            );
-            ensure!(
-                current != Mode::Internal || hardware::edid_present(sys),
-                "internal panel EDID unavailable"
-            );
-            return Ok(());
-        }
-        ["profile", name] => {
-            ensure!(
-                c.profiles.contains_key(*name),
-                "unknown power profile: {name}"
-            );
-            let toggling_off = state
-                .as_ref()
-                .is_some_and(|s| s.active && s.profile == *name);
-            power::restore(sys, state_path)?;
-            if toggling_off {
-                hardware::route(sys, &dev, Mode::Internal)?;
-            } else {
-                if current != Mode::External {
-                    hardware::route(sys, &dev, Mode::External)?;
-                }
-                power::apply(sys, state_path, &c, name)?;
-            }
-        }
-        ["kick"] => {
-            power::restore(sys, state_path)?;
-            hardware::route(sys, &dev, Mode::Internal)?;
-            pause(3);
-            hardware::route(sys, &dev, Mode::External)?;
-            if let Some(s) = state.filter(|s| s.active) {
-                if c.profiles.contains_key(&s.profile) {
-                    power::apply(sys, state_path, &c, &s.profile)?;
-                }
-            }
-        }
-        ["on"] | ["off"] | ["toggle"] => {
-            power::restore(sys, state_path)?;
-            let target = match a[0] {
-                "on" => Mode::External,
-                "off" => Mode::Internal,
-                _ => current.flip(),
-            };
-            if target != current || target == Mode::Internal {
-                hardware::route(sys, &dev, target)?;
-            } else {
-                println!("External route already requested");
-            }
-        }
-        _ => unreachable!(),
+    if a == ["audio-sync"] {
+        peripherals::publish(current)?;
+        return audio::sync(sys, &c, current);
     }
-    Ok(())
+    if a == ["status"] {
+        println!(
+            "TDM={} profile={}{}",
+            current.as_str(),
+            state
+                .as_ref()
+                .map(|s| s.profile.as_str())
+                .unwrap_or("normal"),
+            if state.as_ref().is_some_and(|s| !s.active) {
+                " (incomplete)"
+            } else {
+                ""
+            }
+        );
+        ensure!(
+            !state.as_ref().is_some_and(|s| !s.active),
+            "incomplete profile; run restore"
+        );
+        ensure!(
+            current != Mode::Internal || hardware::edid_present(sys),
+            "internal panel EDID unavailable"
+        );
+        if c.audio_passthrough {
+            println!("audio={}", audio::status(sys, current)?);
+            println!("audio_profile={}", audio::profile(sys, current)?);
+        }
+        return Ok(());
+    }
+    let leaving_external = match a.as_slice() {
+        ["off"] | ["kick"] => true,
+        ["toggle"] => current == Mode::External,
+        ["profile", name] => state
+            .as_ref()
+            .is_some_and(|s| s.active && s.profile == *name),
+        _ => false,
+    };
+    if leaving_external {
+        if let Err(e) = audio::stop() {
+            eprintln!("Audio stop: {e:#}; continuing display recovery");
+        }
+    }
+    let transition = (|| -> Result<()> {
+        match a.as_slice() {
+            ["profile", name] => {
+                ensure!(
+                    c.profiles.contains_key(*name),
+                    "unknown power profile: {name}"
+                );
+                let toggling_off = state
+                    .as_ref()
+                    .is_some_and(|s| s.active && s.profile == *name);
+                power::restore(sys, state_path)?;
+                if toggling_off {
+                    hardware::route(sys, &dev, Mode::Internal)?;
+                } else {
+                    if current != Mode::External {
+                        hardware::route(sys, &dev, Mode::External)?;
+                    }
+                    power::apply(sys, state_path, &c, name)?;
+                }
+            }
+            ["kick"] => {
+                power::restore(sys, state_path)?;
+                hardware::route(sys, &dev, Mode::Internal)?;
+                pause(3);
+                hardware::route(sys, &dev, Mode::External)?;
+                if let Some(s) = state.filter(|s| s.active) {
+                    if c.profiles.contains_key(&s.profile) {
+                        power::apply(sys, state_path, &c, &s.profile)?;
+                    }
+                }
+            }
+            ["on"] | ["off"] | ["toggle"] => {
+                power::restore(sys, state_path)?;
+                let target = match a[0] {
+                    "on" => Mode::External,
+                    "off" => Mode::Internal,
+                    _ => current.flip(),
+                };
+                if target != current || target == Mode::Internal {
+                    hardware::route(sys, &dev, target)?;
+                } else {
+                    println!("External route already requested");
+                }
+            }
+            _ => unreachable!(),
+        }
+        Ok(())
+    })();
+    // Reconcile against verified SMC readback, not the requested mode. A
+    // failed audio relay must never trap the user in the external route.
+    let audio_result = match hardware::native(&dev) {
+        Ok(mode) => {
+            if let Err(e) = peripherals::publish(mode) {
+                eprintln!("Peripheral state: {e:#}");
+            }
+            audio::sync(sys, &c, mode)
+        }
+        Err(e) => {
+            let _ = audio::stop();
+            let _ = peripherals::publish(Mode::Internal);
+            Err(e)
+        }
+    };
+    if let Err(e) = transition {
+        if let Err(audio_error) = audio_result {
+            eprintln!("Audio reconciliation: {audio_error:#}");
+        }
+        return Err(e);
+    }
+    audio_result
 }
 fn main() {
     if let Err(e) = run() {

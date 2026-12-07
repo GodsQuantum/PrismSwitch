@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Remote SSH session lease; no camera is bound until the client verifies isolation.
+set -euo pipefail
+[[ $# == 2 && $1 =~ ^[0-9]+-[0-9]+(\.[0-9]+)*$ && $2 =~ ^prismswitch-usbip-[0-9]+$ ]] || exit 2
+bus=$1 unit=$2
+d=/sys/bus/usb/devices/$bus
+[[ $(cat "$d/idVendor") == 05ac && $(cat "$d/idProduct") == 8502 ]] || exit 2
+sudo -n modprobe usbip_host
+if ss -H -ltn 'sport = :3240' | grep -q .; then echo 'USB/IP server already present' >&2; exit 1; fi
+if sudo -n fuser /dev/video* >/dev/null 2>&1; then echo 'Local camera in use' >&2; exit 1; fi
+cleanup() { sudo -n systemctl stop "$unit" >/dev/null 2>&1 || true; }
+trap cleanup EXIT
+trap 'exit 143' TERM HUP INT
+# Keep the server for exactly this SSH session; the runtime bound is an additional
+# fail-safe for a hard network partition. --wait reports server termination.
+exec 3<&0
+sudo -n systemd-run --quiet --wait --collect --unit="$unit" \
+    --property=IPAddressDeny=any --property=IPAddressAllow=localhost \
+    --property=RuntimeMaxSec=14400s \
+    "--property=ExecStopPost=/usr/bin/usbip unbind -b $bus" /usr/bin/usbipd -4 &
+server=$!
+{ IFS= read -r _ <&3 || true; } &
+lease=$!
+wait -n "$server" "$lease" || true
+kill "$lease" 2>/dev/null || true
