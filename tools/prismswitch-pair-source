@@ -40,7 +40,7 @@ if [[ $action == authorize ]]; then
     [[ -t 0 && -t 1 ]] || die 'Open this authorization in a terminal; no password is accepted by the GUI.'
     command -v ssh-copy-id >/dev/null || die 'Install OpenSSH client (ssh-copy-id).'
     # Keep errors and final instructions visible in a launched terminal.
-    # shellcheck disable=SC2329
+    # shellcheck disable=SC2317,SC2329
     close_terminal() {
         local rc=$?
         echo
@@ -78,7 +78,7 @@ if [[ $action == authorize ]]; then
     stage=$(remote 'mktemp -d "${TMPDIR:-/tmp}/prismswitch-client.XXXXXXXX"')
     [[ $stage =~ ^/[a-zA-Z0-9._/-]+/prismswitch-client\.[a-zA-Z0-9]+$ ]] || die 'Invalid remote staging directory'
     # Keep terminal output visible even when cleaning up a failed setup.
-    # shellcheck disable=SC2329
+    # shellcheck disable=SC2317,SC2329
     authorize_cleanup() {
         local rc=$?
         remote "rm -f -- '$stage/prismswitch-native-deps' '$stage/prismswitch-usbip-source-admin' '$stage/prismswitch-camera-permissions'; rmdir -- '$stage'" >/dev/null 2>&1 || true

@@ -102,7 +102,7 @@ watch)
     [[ $PRISMSWITCH_HOST != root@* && ${#PRISMSWITCH_HOST} -le 253 ]] || usage
     marker=${XDG_RUNTIME_DIR:?No desktop runtime directory}/prismswitch-external
     rm -f -- "$marker"
-    # shellcheck disable=SC2329
+    # shellcheck disable=SC2317,SC2329
     cleanup() {
         rm -f -- "$marker"
         systemctl --user --no-block stop prismswitch-share@mic.service prismswitch-share@camera.service || true
