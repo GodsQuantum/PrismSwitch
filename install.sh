@@ -4,20 +4,29 @@ set -eu
 cd "$(dirname "$0")"
 if [ "$#" -eq 0 ]; then
     if [ "$(id -u)" -eq 0 ]; then
-        [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ] || { echo "Build as a regular user or use --prebuilt." >&2; exit 1; }
+        if [ -z "${SUDO_USER:-}" ] || [ "$SUDO_USER" = root ]; then
+            echo "Build as a regular user or use --prebuilt." >&2
+            exit 1
+        fi
         runuser -u "$SUDO_USER" -- ./build.sh
         exec "$0" --prebuilt
     fi
     ./build.sh
     exec sudo "$0" --prebuilt
 fi
-[ "$#" -eq 1 ] && [ "$1" = --prebuilt ] || { echo "Usage: ./install.sh [--prebuilt]" >&2; exit 2; }
+if [ "$#" -ne 1 ] || [ "$1" != --prebuilt ]; then
+    echo "Usage: ./install.sh [--prebuilt]" >&2
+    exit 2
+fi
 [ "$(id -u)" -eq 0 ] || exec sudo "$0" --prebuilt
 for tool in install sha256sum systemctl loginctl runuser timeout; do
     command -v "$tool" >/dev/null || { echo "Missing dependency: $tool" >&2; exit 1; }
 done
 [ ! -e /etc/initrd-release ] || { echo "Return to the installed Linux system before installing PrismSwitch." >&2; exit 1; }
-[ ! -e /run/prismswitch/eco.json ] && [ ! -e /run/prismswitch/instant-owned.json ] || { echo "Restore active PrismSwitch profile first." >&2; exit 1; }
+if [ -e /run/prismswitch/eco.json ] || [ -e /run/prismswitch/instant-owned.json ]; then
+    echo "Restore active PrismSwitch profile first." >&2
+    exit 1
+fi
 (cd target/release && sha256sum -c SHA256SUMS)
 if [ -e .git ] && command -v git >/dev/null; then
     ref=$(git -c safe.directory="$PWD" rev-parse HEAD)
@@ -31,7 +40,10 @@ fi
 # ZIP-distributed CI artifacts do not necessarily preserve execute bits.
 # Do this only after verifying the checksums and checkout identity.
 for f in target/release/prismswitch target/release/SmcDumpKey; do
-    [ -f "$f" ] && [ ! -L "$f" ] || { echo "Invalid build output: $f" >&2; exit 1; }
+    if [ ! -f "$f" ] || [ -L "$f" ]; then
+        echo "Invalid build output: $f" >&2
+        exit 1
+    fi
     [ -x "$f" ] || chmod u+x "$f"
 done
 target/release/prismswitch validate
