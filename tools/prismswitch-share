@@ -5,19 +5,20 @@ set -euo pipefail
 usage() { echo 'Usage: prismswitch-share [--managed] mic|camera SSH_HOST'; exit 2; }
 managed=false
 if [[ ${1:-} == --managed ]]; then managed=true; shift; fi
-[[ $# == 2 && $1 =~ ^(mic|camera)$ && $2 =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]] || usage
+[[ $# == 2 && $1 =~ ^(mic|camera)$ && $2 =~ ^([a-zA-Z_][a-zA-Z0-9._-]*@)?[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]] || usage
 kind=$1 host=$2
+[[ $host != root@* ]] || usage
 [[ $(id -u) != 0 ]] || { echo 'Run as your desktop user, not root.' >&2; exit 1; }
 D=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/ps-share.XXXXXXXX")
-module='' port='' unit='' bus='' master='' lease_fd=''
-remote() { ssh -o BatchMode=yes -o ConnectTimeout=8 "$host" "$@"; }
+module='' port='' unit='' bus='' master='' lease_fd='' reader='' camera_started=false
+admin=/usr/local/libexec/prismswitch/usbip-source-admin
+remote() { ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ForwardAgent=no -o ConnectTimeout=8 "$host" "$@"; }
 cleanup() {
     if [[ -n $module ]]; then pactl unload-module "$module" || true; fi
-    if [[ -n $port ]]; then sudo -n usbip detach -p "$port" || true; fi
+    if $camera_started; then sudo -n "$admin" detach "$bus" || true; fi
     if [[ -n $lease_fd ]]; then exec {lease_fd}>&-; fi
     if [[ -S $D/ssh ]]; then ssh -S "$D/ssh" -O exit "$host" >/dev/null 2>&1 || true; fi
     if [[ -n $master ]]; then kill "$master" 2>/dev/null || true; wait "$master" 2>/dev/null || true; fi
-    if [[ -n $unit ]]; then remote "sudo -n systemctl stop $unit" || true; fi
     rm -rf -- "$D"
 }
 trap cleanup EXIT
@@ -28,12 +29,13 @@ connect() {
     # Keep stdin open as the remote lease. The foreground SSH child can be
     # monitored by systemd and is stopped when its sharing session ends.
     if [[ -n $command ]]; then
-        coproc PSSH { exec ssh -T -o BatchMode=yes -o ExitOnForwardFailure=yes -o ConnectTimeout=8 -o ServerAliveInterval=15 -o ServerAliveCountMax=2 -o ControlMaster=yes -o ControlPath="$D/ssh" -L "$forward" "$host" "$command"; }
+        coproc PSSH { exec ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o ForwardAgent=no -o ExitOnForwardFailure=yes -o ConnectTimeout=8 -o ServerAliveInterval=15 -o ServerAliveCountMax=2 -o ControlMaster=yes -o ControlPath="$D/ssh" -L "$forward" "$host" "$command"; }
     else
-        coproc PSSH { exec ssh -NT -o BatchMode=yes -o ExitOnForwardFailure=yes -o ConnectTimeout=8 -o ServerAliveInterval=15 -o ServerAliveCountMax=2 -o ControlMaster=yes -o ControlPath="$D/ssh" -L "$forward" "$host"; }
+        coproc PSSH { exec ssh -NT -o BatchMode=yes -o StrictHostKeyChecking=yes -o ForwardAgent=no -o ExitOnForwardFailure=yes -o ConnectTimeout=8 -o ServerAliveInterval=15 -o ServerAliveCountMax=2 -o ControlMaster=yes -o ControlPath="$D/ssh" -L "$forward" "$host"; }
     fi
     master=$PSSH_PID
     exec {lease_fd}>&"${PSSH[1]}"
+    exec {reader}<&"${PSSH[0]}"
     for _ in {1..40}; do
         [[ -S $D/ssh ]] && return 0
         kill -0 "$master" 2>/dev/null || return 1
@@ -53,39 +55,30 @@ if [[ $kind == mic ]]; then
     # explicit user preference is respected rather than overwritten on reconnect.
     echo "Microphone available: $name (select in your application)."
 else
-    if ! $managed; then sudo -n true 2>/dev/null || sudo -v; fi
-    for mod in vhci_hcd uvcvideo; do
-        [[ -d /sys/module/$mod ]] || sudo -n modprobe "$mod"
-    done
+    [[ -x $admin ]] || { echo 'Prepare the iSight permissions from PrismSwitch Settings first.' >&2; exit 1; }
+    sudo -n "$admin" --check >/dev/null
     # Do not export arbitrary USB devices. iSight only; ensure exactly one match.
     # shellcheck disable=SC2016
     bus=$(remote 'for d in /sys/bus/usb/devices/*; do if [ "$(cat "$d/idVendor" 2>/dev/null)" = 05ac ] && [ "$(cat "$d/idProduct" 2>/dev/null)" = 8502 ]; then basename "$d"; fi; done; true')
     [[ $bus =~ ^[0-9]+-[0-9]+(\.[0-9]+)*$ ]] || { echo 'Expected exactly one supported iSight (05ac:8502).' >&2; exit 1; }
-    remote 'test -x /usr/local/libexec/prismswitch/camera-lease'
-    # A remote lease owns the transient loopback-only server; its lifetime is
-    # coupled to SSH, not to an arbitrary local terminal.
+    [[ $(remote /usr/local/libexec/prismswitch/camera-lease --protocol) == 2 ]] ||
+        { echo 'Update PrismSwitch on the iMac and re-pair.' >&2; exit 1; }
+    # The root helper exposes only the iSight lease, not generic sudo.
     unit="prismswitch-usbip-$$"
-    connect '127.0.0.1:32400:127.0.0.1:3240' "/usr/local/libexec/prismswitch/camera-lease $bus $unit"
-    ready=false
-    for _ in {1..20}; do
-        if remote "systemctl is-active --quiet $unit"; then ready=true; break; fi
-        kill -0 "$master" 2>/dev/null || exit 1
-        sleep .25
-    done
-    $ready || { echo 'USB/IP server did not start' >&2; exit 1; }
+    connect '127.0.0.1:32400:127.0.0.1:3240' "sudo -n /usr/local/libexec/prismswitch/camera-lease $bus $unit"
+    IFS= read -r -t 20 reply <&"$reader"
+    [[ $reply == PRISM_CAMERA_READY ]] || { echo 'Isolated USB/IP lease not ready.' >&2; exit 1; }
     addr=$(ssh -G "$host" 2>/dev/null | awk '$1=="hostname"{print $2;exit}')
     # shellcheck disable=SC2016
     if timeout 3 bash -c 'exec 3<>/dev/tcp/$1/3240' _ "$addr" 2>/dev/null; then
         echo 'Refusing to export: raw USB/IP port is reachable.' >&2; exit 1
     fi
-    remote "sudo -n usbip bind -b $bus"
-    sudo -n usbip --tcp-port 32400 attach -r 127.0.0.1 -b "$bus"
-    for _ in {1..20}; do
-        port=$(sudo -n usbip port | awk -v url="usbip://127.0.0.1:32400/$bus" '/^Port /{p=$2;sub(/:$/,"",p)} index($0,url){print p+0;exit}')
-        [[ -n $port ]] && break
-        sleep .25
-    done
-    [[ -n $port ]] || { echo 'Unable to identify attached USB/IP port.' >&2; exit 1; }
+    printf 'bind\n' >&"$lease_fd"
+    IFS= read -r -t 15 reply <&"$reader"
+    [[ $reply == PRISM_CAMERA_BOUND ]] || { echo 'iSight binding not confirmed.' >&2; exit 1; }
+    camera_started=true
+    port=$(sudo -n "$admin" attach "$bus")
+    [[ $port =~ ^[0-9]+$ ]] || { echo 'Unable to identify attached USB/IP port.' >&2; exit 1; }
     echo "iSight attached to USB/IP port $port. Prefer MJPEG 640x480 at 10 fps on Wi-Fi."
 fi
 if $managed; then

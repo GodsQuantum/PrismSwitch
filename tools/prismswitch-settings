@@ -4,6 +4,12 @@
 import argparse
 import json
 import locale
+import getpass
+import ipaddress
+import socket
+import re
+from pathlib import Path
+import tempfile
 import os
 import queue
 import shutil
@@ -14,10 +20,79 @@ from tkinter import ttk, messagebox
 
 BIN = "/usr/local/bin/prismswitch"
 BOOT = "/usr/local/libexec/prismswitch/prismswitch-boot-settings.py"
+PAIR = "/usr/local/bin/prismswitch-pair-source"
+TARGET = re.compile(r"(?:[a-zA-Z_][a-zA-Z0-9._-]*@)?[a-zA-Z0-9][a-zA-Z0-9._-]*")
+PAIR_FILE = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "prismswitch/pairing.json"
+
+def valid_target(value):
+    return len(value) <= 253 and not value.startswith("root@") and bool(TARGET.fullmatch(value))
+
+def route_address(source):
+    # For a literal IPv4 source address, let the kernel choose the local
+    # interface. UDP connect here selects a route without sending data.
+    try:
+        host = str(ipaddress.IPv4Address(source.strip().rsplit("@", 1)[-1]))
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect((host, 22))
+            address = sock.getsockname()[0]
+        if ipaddress.IPv4Address(address).is_loopback:
+            return None
+        return getpass.getuser() + "@" + address
+    except (ValueError, OSError):
+        return None
+
+def pair_request(source, imac, mic, camera):
+    source, imac = source.strip(), imac.strip()
+    if not valid_target(source) or not valid_target(imac):
+        raise ValueError("Use a non-root user@hostname, user@IPv4, or SSH alias.")
+    return {"source": source, "imac": imac, "mic": bool(mic), "camera": bool(camera)}
+
+def pair_args(data, operation=None):
+    args = [PAIR]
+    if operation:
+        args.append(operation)
+    return args + [data["source"], data["imac"]] + (
+        [] if data["mic"] else ["--no-mic"]) + ([] if data["camera"] else ["--no-camera"])
+
+def read_pairing():
+    try:
+        d = json.loads(PAIR_FILE.read_text())
+        if set(d) != {"source", "imac", "mic", "camera"} or type(d["mic"]) is not bool or type(d["camera"]) is not bool:
+            return {}
+        return pair_request(d["source"], d["imac"], d["mic"], d["camera"])
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return {}
+
+def save_pairing(data):
+    PAIR_FILE.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=".pairing-", dir=PAIR_FILE.parent)
+    try:
+        with os.fdopen(fd, "w") as stream:
+            json.dump(data, stream)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, PAIR_FILE)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+def open_authorization(args):
+    # Native terminal and native SSH prompts, never a password field or
+    # shell interpolation. Each terminal accepts an argv vector.
+    for binary, flags in (("x-terminal-emulator", ["-e"]), ("konsole", ["-e"]),
+                          ("gnome-terminal", ["--"]), ("xfce4-terminal", ["--execute"]),
+                          ("xterm", ["-e"])):
+        program = shutil.which(binary)
+        if program:
+            subprocess.Popen([program, *flags, *args], start_new_session=True)
+            return
+    raise RuntimeError("Open a terminal and run: " + " ".join(args))
+
 DEFAULTS = {"toggle": "Ctrl+Alt+M", "eco": "Ctrl+Alt+E", "ultra-eco": "Ctrl+Alt+U"}
 TEXT = {
     "en": {
-        "title": "PrismSwitch Settings", "subtitle": "Keyboard shortcuts and iMac startup",
+        "title": "PrismSwitch Settings", "subtitle": "Startup, shortcuts, sound and connected devices",
         "preview": "DEMONSTRATION", "keyboard": "Keyboard shortcuts", "enabled": "Enabled",
         "shortcut": "Shortcut", "toggle": "Display switch", "toggle_desc": "Switch internal / external input",
         "eco": "Eco monitor", "eco_desc": "Live power profile; apps stay open",
@@ -48,9 +123,33 @@ TEXT = {
         "u_direct": "{chord}: restart directly into Ultra Eco RAM, even when locked. Save your work first.",
         "u_blocked": "Ultra Eco shortcut is unavailable with this startup configuration.",
         "u_disabled": "The Ultra Eco keyboard shortcut is disabled.",
+        "startup_tab": "Startup & shortcuts",
+        "devices_tab": "Sound & devices",
+        "audio_card": "iMac speakers",
+        "audio_relay": "Play DisplayPort sound through the iMac speakers",
+        "audio_dsp": "Use model-specific speaker correction (if available)",
+        "audio_hint": "The picture and sound use DisplayPort. Select the iMac digital audio output on the source computer. Audio settings apply on the next display switch.",
+        "apply_audio": "Apply sound",
+        "audio_unavailable": "Qualified ALSA relay not available. Install ALSA utilities; unsupported models remain disabled.",
+        "pair_card": "Pair your Linux source computer",
+        "pair_intro": "One setup on this iMac. Enter the source address and the address the source uses to reach this iMac. PrismSwitch sends the existing sharing scripts and user service over SSH.",
+        "source_label": "Source (username@IP or SSH alias)",
+        "imac_label": "This iMac (reachable from the source)",
+        "share_mic": "Share the iMac microphone",
+        "share_camera": "Share the built-in iSight camera",
+        "authorize": "Authorize and prepare",
+        "pair": "Check & pair",
+        "unpair": "Unpair",
+        "pair_help": "First time: both SSH servers must be running. Authorize and prepare opens native prompts on this iMac to exchange public keys, install missing utilities and authorize only the iSight commands. No password is stored. If SSH is absent on the source, enable its OpenSSH server once.",
+        "pair_wait": "SSH authorization opened. Finish the terminal prompts, then choose Check & pair.",
+        "pair_done": "Paired. The source subscription is running; devices appear when monitor mode is active.",
+        "pair_previous": "Saved pairing — choose Check & pair to verify or update.",
+        "pair_empty": "Not paired in this editor. No microphone or camera is shared without authorization.",
+        "unpair_confirm": "Stop the managed microphone and camera sharing on this source? Existing SSH keys are retained.",
+        "unpair_done": "Sharing removed from the selected source. SSH authorization is unchanged.",
     },
     "fr": {
-        "title": "Réglages PrismSwitch", "subtitle": "Raccourcis clavier et démarrage de l’iMac",
+        "title": "Réglages PrismSwitch", "subtitle": "Démarrage, raccourcis, son et périphériques",
         "preview": "DÉMONSTRATION", "keyboard": "Raccourcis clavier", "enabled": "Actif",
         "shortcut": "Raccourci", "toggle": "Basculement écran", "toggle_desc": "Alterner entre entrée interne et externe",
         "eco": "Moniteur Eco", "eco_desc": "Profil actif ; les applications restent ouvertes",
@@ -81,9 +180,33 @@ TEXT = {
         "u_direct": "{chord} : redémarrage direct en Ultra Eco RAM, même verrouillé. Enregistrer le travail avant.",
         "u_blocked": "Le raccourci Ultra Eco est indisponible avec ces réglages de démarrage.",
         "u_disabled": "Le raccourci clavier Ultra Eco est désactivé.",
+        "startup_tab": "Démarrage et raccourcis",
+        "devices_tab": "Son et périphériques",
+        "audio_card": "Haut-parleurs de l’iMac",
+        "audio_relay": "Jouer le son DisplayPort sur les haut-parleurs de l’iMac",
+        "audio_dsp": "Correction des haut-parleurs spécifique au modèle (si disponible)",
+        "audio_hint": "L’image et le son passent par DisplayPort. Sélectionner la sortie audio numérique de l’iMac sur la machine source. Les réglages s’appliquent au prochain basculement.",
+        "apply_audio": "Appliquer le son",
+        "audio_unavailable": "Relais ALSA qualifié indisponible. Installer les utilitaires ALSA ; les modèles non pris en charge restent désactivés.",
+        "pair_card": "Appairer l’ordinateur source Linux",
+        "pair_intro": "Une seule configuration depuis l’iMac. Indiquer l’adresse de la source et celle par laquelle elle joint cet iMac. PrismSwitch envoie les scripts de partage et le service utilisateur existants par SSH.",
+        "source_label": "Source (utilisateur@IP ou alias SSH)",
+        "imac_label": "Cet iMac (adresse accessible depuis la source)",
+        "share_mic": "Partager le microphone de l’iMac",
+        "share_camera": "Partager la webcam iSight intégrée",
+        "authorize": "Autoriser et préparer",
+        "pair": "Vérifier et appairer",
+        "unpair": "Désappairer",
+        "pair_help": "Première connexion : les deux serveurs SSH doivent fonctionner. Autoriser et préparer ouvre les invites natives sur cet iMac : clés publiques, outils manquants et autorisation limitée à l’iSight. Aucun mot de passe enregistré. Si SSH est absent sur la source, activer son serveur OpenSSH une fois.",
+        "pair_wait": "Autorisation SSH ouverte. Terminer les invites du terminal, puis choisir Vérifier et appairer.",
+        "pair_done": "Appairé. Le service source fonctionne ; les périphériques apparaissent en mode moniteur.",
+        "pair_previous": "Appairage enregistré — vérifier et appairer pour contrôler ou modifier.",
+        "pair_empty": "Aucun appairage enregistré ici. Aucun micro ni caméra partagé sans autorisation.",
+        "unpair_confirm": "Arrêter le partage géré du microphone et de la webcam sur cette source ? Les clés SSH sont conservées.",
+        "unpair_done": "Partage retiré de la source choisie. Autorisations SSH inchangées.",
     },
     "zh": {
-        "title": "PrismSwitch 设置", "subtitle": "键盘快捷键与 iMac 启动",
+        "title": "PrismSwitch 设置", "subtitle": "启动、快捷键、声音和连接设备",
         "preview": "演示", "keyboard": "键盘快捷键", "enabled": "启用",
         "shortcut": "快捷键", "toggle": "显示输入切换", "toggle_desc": "切换内置与外部显示输入",
         "eco": "节能显示器", "eco_desc": "实时节能；保留已打开的应用",
@@ -114,6 +237,30 @@ TEXT = {
         "u_direct": "{chord}：即使锁屏也会直接重启进入 Ultra Eco RAM。请先保存工作。",
         "u_blocked": "当前启动设置下，Ultra Eco 快捷键不可用。",
         "u_disabled": "Ultra Eco 快捷键已禁用。",
+        "startup_tab": "启动和快捷键",
+        "devices_tab": "声音和设备",
+        "audio_card": "iMac 扬声器",
+        "audio_relay": "通过 iMac 扬声器播放 DisplayPort 音频",
+        "audio_dsp": "使用该型号专用扬声器校正（如可用）",
+        "audio_hint": "图像和声音通过 DisplayPort 传输。在源电脑选择 iMac 数字音频输出。音频设置在下次切换时生效。",
+        "apply_audio": "应用声音设置",
+        "audio_unavailable": "没有经过验证的 ALSA 音频中继。请安装 ALSA 工具；不支持的型号保持禁用。",
+        "pair_card": "配对 Linux 源电脑",
+        "pair_intro": "只需在 iMac 上设置。输入源电脑地址及源电脑访问 iMac 的地址。PrismSwitch 通过 SSH 部署现有共享脚本和用户服务。",
+        "source_label": "源电脑（用户名@IP 或 SSH 别名）",
+        "imac_label": "本机 iMac（源电脑可访问的地址）",
+        "share_mic": "共享 iMac 麦克风",
+        "share_camera": "共享内置 iSight 摄像头",
+        "authorize": "授权并准备",
+        "pair": "检查并配对",
+        "unpair": "取消配对",
+        "pair_help": "首次连接：两台电脑的 SSH 服务必须运行。授权并准备会在 iMac 上打开原生终端提示，交换公钥、安装缺失工具并仅授权 iSight 命令。不保存密码。如果源电脑没有 SSH，需一次性启用 OpenSSH 服务。",
+        "pair_wait": "已打开 SSH 授权终端。完成提示后，选择检查并配对。",
+        "pair_done": "配对成功。源电脑服务正在运行；显示器模式下设备可用。",
+        "pair_previous": "已有配对记录；选择检查并配对以验证或更新。",
+        "pair_empty": "尚未保存配对。未经授权不会共享麦克风或摄像头。",
+        "unpair_confirm": "停止该源电脑的麦克风和摄像头共享？保留现有 SSH 密钥。",
+        "unpair_done": "已移除所选源电脑的共享设置，SSH 授权保持不变。",
     },
 }
 
@@ -124,13 +271,15 @@ def run(args, data=None, admin=False):
             raise RuntimeError("pkexec")
         args = [pkexec, "--disable-internal-agent", *args]
     p = subprocess.run(args, input=json.dumps(data) if data is not None else "",
-                       text=True, capture_output=True, check=False)
+                       text=True, capture_output=True, check=False,
+                       timeout=180 if admin else 120)
     if p.returncode:
         raise RuntimeError(p.stderr.strip()[:1200] or f"Exit status {p.returncode}")
     return p.stdout
 
 def demo_settings():
-    return {"shortcuts": dict(DEFAULTS), "profiles": ["eco"], "editable": True, "keyd": True}
+    return {"shortcuts": dict(DEFAULTS), "profiles": ["eco"], "editable": True, "keyd": True,
+            "audio": {"relay": True, "dsp": True}, "audio_available": True, "dsp_available": True}
 
 def demo_boot():
     return {"available": True, "power": True, "ram": True, "ram_available": True, "revision": "0"*64}
@@ -178,8 +327,18 @@ class App:
         if demo:
             tk.Label(header, text=self.t["preview"], bg="#264454", fg="#b5f0e5",
                      padx=9, pady=5, font=("DejaVu Sans", 9, "bold")).pack(side="right")
-        body = tk.Frame(root, bg="#e8eef1")
-        body.pack(fill="both", expand=True)
+        self.pairing = ({"source": "alex@192.0.2.10", "imac": "alex@192.0.2.20",
+                         "mic": True, "camera": True} if demo else read_pairing())
+        self.audio_relay = tk.BooleanVar()
+        self.audio_dsp = tk.BooleanVar()
+        self.source = tk.StringVar(value=self.pairing.get("source", ""))
+        self.imac = tk.StringVar(value=self.pairing.get("imac", getpass.getuser()+"@"+socket.gethostname()))
+        self.mic = tk.BooleanVar(value=self.pairing.get("mic", True))
+        self.camera = tk.BooleanVar(value=self.pairing.get("camera", True))
+        self.tabs = ttk.Notebook(root)
+        self.tabs.pack(fill="both", expand=True)
+        body = tk.Frame(self.tabs, bg="#e8eef1")
+        self.tabs.add(body, text=self.t["startup_tab"])
         canvas = tk.Canvas(body, bg="#e8eef1", highlightthickness=0)
         bar = ttk.Scrollbar(body, orient="vertical", command=canvas.yview)
         bar.pack(side="right", fill="y")
@@ -226,6 +385,52 @@ class App:
         self.boot_apply = ttk.Button(controls, text=self.t["apply_boot"],
                                      style="Accent.TButton", command=self.save_boot)
         self.boot_apply.pack(side="right")
+
+        devices_page = tk.Frame(self.tabs, bg="#e8eef1")
+        self.tabs.add(devices_page, text=self.t["devices_tab"])
+        devices_canvas = tk.Canvas(devices_page, bg="#e8eef1", highlightthickness=0)
+        devices_bar = ttk.Scrollbar(devices_page, orient="vertical", command=devices_canvas.yview)
+        devices_bar.pack(side="right", fill="y")
+        devices_canvas.pack(side="left", fill="both", expand=True)
+        devices_canvas.configure(yscrollcommand=devices_bar.set)
+        devices = tk.Frame(devices_canvas, bg="#e8eef1", padx=24, pady=15)
+        devices_item = devices_canvas.create_window((0,0), window=devices, anchor="nw")
+        devices.bind("<Configure>", lambda _: devices_canvas.configure(scrollregion=devices_canvas.bbox("all")))
+        devices_canvas.bind("<Configure>", lambda e: devices_canvas.itemconfigure(devices_item, width=e.width))
+        def scroll_selected(e):
+            direction = -1 if getattr(e, "num", 0) == 4 or getattr(e, "delta", 0) > 0 else 1
+            (devices_canvas if self.tabs.index("current") == 1 else canvas).yview_scroll(direction, "units")
+        for event in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            root.bind(event, scroll_selected)
+        audio = self.card(devices, self.t["audio_card"])
+        self.audio_relay_check = ttk.Checkbutton(audio, text=self.t["audio_relay"], variable=self.audio_relay, command=self.audio_changed)
+        self.audio_relay_check.pack(anchor="w", pady=(6,0))
+        self.dsp_check = ttk.Checkbutton(audio, text=self.t["audio_dsp"], variable=self.audio_dsp)
+        self.dsp_check.pack(anchor="w")
+        self.label(audio, self.t["audio_hint"], small=True, wrap=840)
+        self.audio_note = self.label(audio, "", small=True, wrap=840)
+        self.audio_apply = ttk.Button(audio, text=self.t["apply_audio"], style="Accent.TButton", command=self.save_audio)
+        self.audio_apply.pack(anchor="e", pady=(4,0))
+        pair = self.card(devices, self.t["pair_card"])
+        self.label(pair, self.t["pair_intro"], small=True, wrap=840)
+        for key, var in (("source_label", self.source), ("imac_label", self.imac)):
+            self.label(pair, self.t[key], small=True)
+            field = ttk.Entry(pair, textvariable=var)
+            field.pack(fill="x", pady=(1,5))
+            if key == "source_label":
+                field.bind("<FocusOut>", lambda _: self.suggest_imac())
+        ttk.Checkbutton(pair, text=self.t["share_mic"], variable=self.mic).pack(anchor="w")
+        ttk.Checkbutton(pair, text=self.t["share_camera"], variable=self.camera).pack(anchor="w")
+        self.label(pair, self.t["pair_help"], small=True, wrap=840)
+        self.pair_note = self.label(pair, self.t["pair_done"] if demo else self.t["pair_previous"] if self.pairing else self.t["pair_empty"], small=True, wrap=840)
+        pair_controls = tk.Frame(pair, bg="#f5f8fa")
+        pair_controls.pack(fill="x", pady=(8,0))
+        self.authorize = ttk.Button(pair_controls, text=self.t["authorize"], command=self.authorize_pair)
+        self.authorize.pack(side="left")
+        self.unpair = ttk.Button(pair_controls, text=self.t["unpair"], command=self.unpair_source)
+        self.unpair.pack(side="left", padx=8)
+        self.pair_button = ttk.Button(pair_controls, text=self.t["pair"], style="Accent.TButton", command=self.save_pair)
+        self.pair_button.pack(side="right")
 
         footer = tk.Frame(root, bg="#101d2a", padx=24, pady=10)
         footer.pack(fill="x")
@@ -292,6 +497,14 @@ class App:
             check.configure(state="normal" if editable else "disabled")
             entry.configure(state="normal" if editable and enabled.get() else "disabled")
         self.key_apply.configure(state="normal" if editable else "disabled")
+        have_audio = self.original.get("audio_available", False)
+        self.audio_relay_check.configure(state="normal" if editable and (have_audio or self.audio_relay.get()) else "disabled")
+        self.dsp_check.configure(state="normal" if editable and self.audio_relay.get() and self.original.get("dsp_available", False) else "disabled")
+        self.audio_apply.configure(state="normal" if editable and (have_audio or self.original.get("audio", {}).get("relay", False)) else "disabled")
+        self.audio_note.configure(text="" if have_audio else self.t["audio_unavailable"])
+        for button in (self.authorize, self.unpair, self.pair_button):
+            button.configure(state="disabled" if self.busy or (not self.demo and self.original.get("editable") is False) else "normal")
+
         self.reload.configure(state="disabled" if self.busy else "normal")
         available = self.boot.get("available", False) and not self.busy
         self.power_check.configure(state="normal" if available else "disabled")
@@ -349,6 +562,8 @@ class App:
 
     def set_keys(self, value):
         self.original = value
+        self.audio_relay.set(value.get("audio", {}).get("relay", False))
+        self.audio_dsp.set(value.get("audio", {}).get("dsp", False))
         for child in self.rows.winfo_children():
             child.destroy()
         self.bindings.clear()
@@ -375,6 +590,79 @@ class App:
                         self.t["not_editable"] if value["editable"] is False else
                         self.t["no_keyd"] if not value["keyd"] else
                         self.t["check_on_apply"] if value["editable"] is None else self.t["ready"])
+
+    def audio_changed(self):
+        if not self.audio_relay.get():
+            self.audio_dsp.set(False)
+        self.update_states()
+
+    def save_audio(self):
+        data = {"expected": self.original["audio"], "audio": {"relay": self.audio_relay.get(), "dsp": self.audio_dsp.get()}}
+        def done(_):
+            self.original["audio"] = data["audio"]
+            self.status.set(self.t["saved"])
+        if self.demo:
+            done(None)
+        else:
+            self.work(lambda: run([BIN, "settings-apply-audio"], data, admin=True), done)
+
+    def suggest_imac(self):
+        if not self.demo and not self.pairing and self.imac.get() in ("", getpass.getuser()+"@"+socket.gethostname()):
+            suggested = route_address(self.source.get())
+            if suggested:
+                self.imac.set(suggested)
+
+    def pairing_request(self):
+        self.suggest_imac()
+        try:
+            return pair_request(self.source.get(), self.imac.get(), self.mic.get(), self.camera.get())
+        except ValueError as e:
+            messagebox.showerror(self.t["error"], str(e), parent=self.root)
+            return None
+
+    def authorize_pair(self):
+        data = self.pairing_request()
+        if data is None or self.demo:
+            return
+        try:
+            open_authorization(pair_args(data, "--authorize"))
+            self.pair_note.configure(text=self.t["pair_wait"])
+        except (OSError, RuntimeError) as e:
+            messagebox.showerror(self.t["error"], str(e), parent=self.root)
+
+    def save_pair(self):
+        data = self.pairing_request()
+        if data is None:
+            return
+        def done(_):
+            self.pairing = data
+            self.pair_note.configure(text=self.t["pair_done"])
+            self.status.set(self.t["pair_done"])
+        def install_pair():
+            result = run(pair_args(data))
+            save_pairing(data)
+            return result
+        if self.demo:
+            done(None)
+        else:
+            self.work(install_pair, done)
+
+    def unpair_source(self):
+        data = self.pairing_request()
+        if data is None:
+            return
+        def done(_):
+            self.pairing = {}
+            self.pair_note.configure(text=self.t["unpair_done"])
+        def remove_pair():
+            result = run(pair_args(data, "--unpair"))
+            if read_pairing().get("source") == data["source"]:
+                PAIR_FILE.unlink(missing_ok=True)
+            return result
+        if self.demo:
+            done(None)
+        elif messagebox.askyesno(self.t["unpair"], self.t["unpair_confirm"], parent=self.root):
+            self.work(remove_pair, done)
 
     def shortcut_request(self):
         return {"expected": self.original["shortcuts"],
@@ -412,21 +700,35 @@ def self_test(app):
     assert app.boot["power"] is False and app.boot["ram"] is False
     app.set_keys(demo_settings())
     app.set_boot(demo_boot())
+    app.audio_relay_check.invoke()
+    assert not app.audio_dsp.get()
+    app.save_audio()
+    assert app.original["audio"] == {"relay": False, "dsp": False}
+    app.set_keys(demo_settings())
+    app.camera.set(False)
+    app.save_pair()
+    assert not app.pairing["camera"]
+    app.camera.set(True)
+    app.save_pair()
+    assert app.pairing["camera"]
     print("PRISM_GUI_INTERACTION_PASS", flush=True)
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--lang", choices=TEXT, default=None)
     parser.add_argument("--demo", action="store_true", help="synthetic configuration; no privileged actions")
+    parser.add_argument("--demo-peripherals", action="store_true", help="show the demonstration devices tab")
     parser.add_argument("--self-test", action="store_true", help="exercise the demonstration widgets")
     args = parser.parse_args()
-    if args.self_test and not args.demo:
+    if (args.self_test or args.demo_peripherals) and not args.demo:
         parser.error("--self-test requires --demo")
     if os.geteuid() == 0:
         parser.error("run the graphical editor as a regular user, not root")
     lang = args.lang or (locale.getlocale()[0] or "en").split("_")[0]
     root = tk.Tk()
     app = App(root, lang if lang in TEXT else "en", args.demo)
+    if args.demo_peripherals:
+        app.tabs.select(1)
     if args.self_test:
         root.after(100, lambda: self_test(app))
     root.mainloop()

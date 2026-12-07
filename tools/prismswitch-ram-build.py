@@ -32,7 +32,7 @@ PACKAGES = (
 # These are the native utilities exercised by existing PrismSwitch,
 # UFW, the early loader and its installed service packages.
 COMMANDS = """
-bash zsh id getent env timeout cat cp mv rm mkdir rmdir install chmod chown
+bash zsh id getent env timeout flock cat cp mv rm mkdir rmdir install chmod chown
 stat grep sed awk find xargs readlink realpath cut sort uniq tr head tail wc
 basename dirname date sleep mktemp uname hostname sync kill true false
 mount umount mountpoint findmnt blkid lsblk modprobe kmod reboot btrfs

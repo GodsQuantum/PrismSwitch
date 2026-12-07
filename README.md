@@ -6,7 +6,7 @@
 <p align="center"><a href="README.md">English</a> · <a href="docs/README.fr.md">Français</a> · <a href="docs/README.zh-CN.md">简体中文</a></p>
 <p align="center">
   <a href="https://github.com/GodsQuantum/PrismSwitch/actions/workflows/ci.yml"><img alt="Linux checks" src="https://github.com/GodsQuantum/PrismSwitch/actions/workflows/ci.yml/badge.svg"></a>
-  <img alt="Preview" src="https://img.shields.io/badge/status-0.5.2%20preview-14283A">
+  <img alt="Preview" src="https://img.shields.io/badge/status-0.5.3%20preview-14283A">
   <img alt="Linux x86-64" src="https://img.shields.io/badge/platform-Linux%20x86--64-58D6C5">
   <a href="LICENSE"><img alt="GPL-2.0" src="https://img.shields.io/badge/license-GPL--2.0-0B1622"></a>
 </p>
@@ -33,7 +33,7 @@ Switch the physical display input, not a remote desktop stream. PrismSwitch buil
 
 Linux x86-64, systemd, applesmc key-index sysfs ABI, Rust 1.85+ (build only), GCC and a compatible native DP source/cable are required. The optional DPMS integration targets KDE Wayland or X11 with the corresponding tools. Keep SSH access available for recovery. Do not assume hardware compatibility merely because an iMac has a Mini DisplayPort-shaped connector.
 
-**0.5.2 development preview:** hardware routing and RAM boot/handoff have been qualified on a reference iMac11,1. The updated controller and Python tests pass on Debian 13, Fedora 43 and Arch Linux; this is not a full native boot certification for every distribution. Physical Power-button use and wall-power measurements remain separate validation gates. See [Instant Monitor and the qualification matrix](docs/INSTANT_MONITOR.md).
+**0.5.3 development preview:** hardware routing and RAM boot/handoff have been qualified on a reference iMac11,1. The updated controller and Python tests pass on Debian 13, Fedora 43 and Arch Linux; this is not a full native boot certification for every distribution. Physical Power-button use and wall-power measurements remain separate validation gates. See [Instant Monitor and the qualification matrix](docs/INSTANT_MONITOR.md).
 
 ## Install
 
@@ -64,6 +64,18 @@ Open **PrismSwitch Settings** from your application menu, or run `prismswitch-se
 - **Both on:** after a clean shutdown, start the monitor from RAM; the installed disk is unmounted during monitor use; press Power again to open Linux. U restarts directly into this mode, even when locked. If RAM is unavailable, the current disk monitor remains the fallback.
 
 Change or disable each keyboard shortcut, including custom profiles. On an already qualified Limine installation, choose whether the Power-button monitor workflow is the default boot and whether clean Linux shutdown should prefer Ultra Eco RAM. Turning the workflow off restores the normal Linux boot while retaining manual recovery entries. Changes apply on the next boot; saving does not restart the computer. The GUI cannot install an unqualified boot integration. The terminal wizard remains available.
+
+## One-time setup from the iMac
+
+![Sound and devices settings](docs/peripherals-screenshot.png)
+
+1. Connect the DisplayPort cable and put both computers on the same trusted local network. Install PrismSwitch only on the iMac. A working SSH server on each machine is required for peripheral sharing (not for video or sound).
+2. In **Sound & devices**, enable the speakers and select microphone/camera sharing. Enter the source's SSH username and address, e.g. `alex@192.0.2.10`. For an IPv4 address the editor suggests the iMac's return address from its local route.
+3. On a first pairing, choose **Authorize and prepare**. OpenSSH's prompts run in a terminal on the iMac, including the remote account's password or key authorization and any necessary administrator approvals. Verify host fingerprints. It installs only missing native utilities on supported package managers and grants only the two installed iSight commands when needed; no broad passwordless sudo is added. Neither passwords nor private keys are transferred or stored by PrismSwitch.
+4. Choose **Check & pair**. The iMac sends the existing lightweight user scripts and systemd user unit over SSH. No second GUI, separately installed full application or Internet service. The mic and camera connect when the iMac enters monitor mode, and disconnect when it returns to computer mode. Existing default devices are not overwritten.
+5. On a qualified startup backend, select Power and RAM as desired in **Startup & shortcuts**. A fresh, unqualified boot integration still requires preparation; the GUI does not silently enroll a bootloader or promise universal Ultra Eco support.
+
+If the source does not already have an SSH server, enabling it once locally (or through another authorized administration channel) is unavoidable. After that, the initial setup can be performed at the iMac, including remote native administrator prompts. Use [Peripheral sharing](docs/PERIPHERALS.md) for requirements, troubleshooting and the supported distro package families.
 
 ## Default shortcuts
 
@@ -96,7 +108,7 @@ See [example configuration](assets/config.example.json) and [technical guide](do
 
 ### Optional DisplayPort audio relay (iMac11,1)
 
-Install the distribution's `alsa-utils` package. Set `"audio_passthrough": true` in `/etc/prismswitch/config.json` (or use the configuration wizard). PrismSwitch discovers the CS4206 codec, and starts the distribution's native `alsaloop` in a transient, unprivileged systemd service only while the external route is selected. It stops before returning to the internal display and restores the original IEC958 capture switch. Both normal and eco modes use this relay; `sudo prismswitch audio-sync` reconciles audio without switching the screen. `status` reports the ALSA device state, not acoustic output. The tested path uses 48 kHz stereo PCM; no network audio or custom audio daemon is required.
+Install the distribution's `alsa-utils` package. A fresh installation enables the relay when the supported codec and native ALSA utilities are detected; use **Sound & devices** to change the preference. PrismSwitch discovers the CS4206 codec, and starts the distribution's native `alsaloop` in a transient, unprivileged systemd service only while the external route is selected. It stops before returning to the internal display and restores the original IEC958 capture switch. Both normal and eco modes use this relay; `sudo prismswitch audio-sync` reconciles audio without switching the screen. `status` reports the ALSA device state, not acoustic output. The tested path uses 48 kHz stereo PCM; no network audio or custom audio daemon is required.
 
 Select the iMac's digital HDMI/DP output on the source. On Linux/WirePlumber 0.5, the iMac receiver can produce noise when the source's digital PCM clock stops. For the specific `Color LCD` output, add the following fragment under `~/.config/wireplumber/wireplumber.conf.d/90-imac-dp-audio.conf`, then restart WirePlumber when audio is idle:
 
@@ -119,7 +131,7 @@ Install the distribution's SWH LADSPA plugins (`swh-plugins` on Arch/CachyOS), t
 
 #### Optional peripheral sharing
 
-Mini DisplayPort does not carry USB devices or the iMac's microphone back to the source. Pair a trusted Linux source once using `prismswitch-pair-source SOURCE_SSH_ALIAS IMAC_SSH_ALIAS`. From then on the camera and microphone follow normal/eco external mode automatically, without overriding default devices. No camera or microphone is exported before explicit pairing. See [Peripheral sharing](docs/PERIPHERALS.md) for requirements, opt-outs, security and limitations.
+Mini DisplayPort does not carry USB devices or the iMac's microphone back to the source. Pair a trusted Linux source once using **Sound & devices** (the same `prismswitch-pair-source SOURCE IMAC` CLI remains available). From then on the camera and microphone follow normal/eco external mode automatically, without overriding default devices. No camera or microphone is exported before explicit pairing. See [Peripheral sharing](docs/PERIPHERALS.md) for requirements, opt-outs, security and limitations.
 
 To uninstall, run sudo ./uninstall.sh from this checkout. The installer leaves system packages, other keyd configuration, current input and saved PrismSwitch configuration alone.
 

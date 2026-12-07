@@ -1,26 +1,96 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-only
-# Remote SSH session lease; no camera is bound until the client verifies isolation.
+# One authenticated iSight lease; no generic privileged command interface.
 set -euo pipefail
-[[ $# == 2 && $1 =~ ^[0-9]+-[0-9]+(\.[0-9]+)*$ && $2 =~ ^prismswitch-usbip-[0-9]+$ ]] || exit 2
+export PATH=/usr/bin:/usr/sbin:/bin:/sbin LC_ALL=C
+umask 077
+die() { echo "$*" >&2; exit 1; }
+if [[ $# == 1 && $1 == --protocol ]]; then echo 2; exit 0; fi
+[[ $EUID == 0 ]] || die 'Administrator authorization required for iSight lease.'
+check() {
+    for cmd in usbip usbipd modprobe systemd-run systemctl flock fuser ss ip timeout; do
+        command -v "$cmd" >/dev/null || die "Missing $cmd"
+    done
+    modprobe -n usbip_host >/dev/null
+    local count=0 d
+    for d in /sys/bus/usb/devices/*; do
+        if [[ $(cat "$d/idVendor" 2>/dev/null || :) == 05ac && $(cat "$d/idProduct" 2>/dev/null || :) == 8502 ]]; then
+            ((count+=1))
+        fi
+    done
+    [[ $count == 1 ]] || die 'Expected exactly one supported built-in iSight.'
+}
+if [[ $# == 1 && $1 == --check ]]; then
+    check
+    echo PRISM_CAMERA_HOST_READY
+    exit 0
+fi
+[[ $# == 2 && $1 =~ ^[0-9]+-[0-9]+(\.[0-9]+)*$ && $2 =~ ^prismswitch-usbip-[0-9]{1,10}$ && ${#1} -le 80 ]] || exit 2
 bus=$1 unit=$2
-d=/sys/bus/usb/devices/$bus
-[[ $(cat "$d/idVendor") == 05ac && $(cat "$d/idProduct") == 8502 ]] || exit 2
-sudo -n modprobe usbip_host
-if ss -H -ltn 'sport = :3240' | grep -q .; then echo 'USB/IP server already present' >&2; exit 1; fi
-if sudo -n fuser /dev/video* >/dev/null 2>&1; then echo 'Local camera in use' >&2; exit 1; fi
-cleanup() { sudo -n systemctl stop "$unit" >/dev/null 2>&1 || true; }
+device=/sys/bus/usb/devices/$bus
+camera_ok() {
+    [[ $(cat "$device/idVendor") == 05ac && $(cat "$device/idProduct") == 8502 ]] ||
+        die 'Only the built-in supported iSight may be shared.'
+    [[ -f /run/prismswitch-display-mode && ! -L /run/prismswitch-display-mode &&
+       $(stat -c %u /run/prismswitch-display-mode) == 0 &&
+       $(cat /run/prismswitch-display-mode) == on ]] || die 'Monitor mode is not active.'
+    if [[ $(basename "$(readlink "$device/driver" 2>/dev/null || echo none)") == usbip-host ]]; then
+        die 'iSight already belongs to a USB/IP export.'
+    fi
+    if fuser /dev/video* >/dev/null 2>&1; then die 'Local camera in use.'; fi
+}
+check
+camera_ok
+# The lock is in a root-private runtime directory, not a writable /tmp path.
+[[ ! -L /run/prismswitch ]] || die 'Unsafe runtime directory'
+if [[ ! -d /run/prismswitch ]]; then install -d -m700 -o root -g root /run/prismswitch; fi
+[[ $(stat -c '%u:%a' /run/prismswitch) == 0:700 ]] || die 'Unsafe runtime directory'
+exec 9>/run/prismswitch/camera-lease.lock
+flock -n 9 || die 'An iSight lease already exists.'
+if ss -H -ltn 'sport = :3240' | grep -q .; then die 'USB/IP server already present'; fi
+[[ $(systemctl show -p LoadState --value "$unit") == not-found ]] || die 'Lease unit already exists'
+modprobe usbip_host
+server='' lease=''
+cleanup() {
+    systemctl stop "$unit" >/dev/null 2>&1 || true
+    if [[ -n $lease ]]; then kill "$lease" 2>/dev/null || true; wait "$lease" 2>/dev/null || true; fi
+    if [[ -n $server ]]; then wait "$server" 2>/dev/null || true; fi
+}
 trap cleanup EXIT
 trap 'exit 143' TERM HUP INT
-# Keep the server for exactly this SSH session; the runtime bound is an additional
-# fail-safe for a hard network partition. --wait reports server termination.
+# The native server is transient and loopback restricted. The client must
+# verify the raw port is not reachable before requesting the bind.
 exec 3<&0
-sudo -n systemd-run --quiet --wait --collect --unit="$unit" \
+usbip_bin=$(command -v usbip)
+usbipd_bin=$(command -v usbipd)
+systemd-run --quiet --wait --collect --unit="$unit" \
     --property=IPAddressDeny=any --property=IPAddressAllow=localhost \
     --property=RuntimeMaxSec=14400s \
-    "--property=ExecStopPost=/usr/bin/usbip unbind -b $bus" /usr/bin/usbipd -4 &
+    "--property=ExecStopPost=$usbip_bin unbind -b $bus" "$usbipd_bin" -4 >&2 &
 server=$!
+ready=false
+for _ in {1..40}; do
+    if systemctl is-active --quiet "$unit" && ss -H -ltn 'sport = :3240' | grep -q .; then ready=true; break; fi
+    kill -0 "$server" 2>/dev/null || exit 1
+    sleep .25
+done
+$ready || die 'USB/IP server did not start'
+# A local probe complements the source-side check: fail closed if the
+# native cgroup filter does not isolate a non-loopback IPv4 address.
+while IFS= read -r address; do
+    [[ $address =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ && $address != 127.* ]] || continue
+    # shellcheck disable=SC2016
+    if timeout 1 bash -c 'exec 3<>/dev/tcp/$1/3240' _ "$address" 2>/dev/null; then
+        die 'USB/IP isolation failed on a non-loopback address.'
+    fi
+done < <(ip -o -4 addr show | awk '{split($4,a,"/");print a[1]}')
+echo PRISM_CAMERA_READY
+IFS= read -r -t 30 request <&3 || die 'No authorized bind request'
+[[ $request == bind ]] || die 'Invalid bind request'
+camera_ok
+usbip bind -b "$bus" >&2
+echo PRISM_CAMERA_BOUND
+# Any input or EOF releases the lease. systemd also caps its lifetime.
 { IFS= read -r _ <&3 || true; } &
 lease=$!
 wait -n "$server" "$lease" || true
-kill "$lease" 2>/dev/null || true

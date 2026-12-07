@@ -81,15 +81,19 @@ case "$unit" in
         ;;
 esac
 install -D -o root -g root -m 755 tools/prismswitch-camera-lease /usr/local/libexec/prismswitch/camera-lease
+install -D -o root -g root -m 755 tools/prismswitch-camera-permissions /usr/local/libexec/prismswitch/camera-permissions
 install -D -o root -g root -m 755 tools/prismswitch-pair-source /usr/local/bin/prismswitch-pair-source
-for tool in prismswitch-source prismswitch-share prismswitch-dp-audio; do
+for tool in prismswitch-source prismswitch-share prismswitch-dp-audio prismswitch-native-deps prismswitch-usbip-source-admin prismswitch-camera-permissions; do
     install -D -o root -g root -m 755 "tools/$tool" "/usr/local/share/prismswitch/client/$tool"
 done
 install -D -o root -g root -m 644 assets/audio/imac11-1.conf /usr/local/share/prismswitch/alsa-imac11-1.conf
 install -D -o root -g root -m 644 target/release/BUILDINFO /usr/local/share/prismswitch/BUILDINFO
 install -D -o root -g root -m 644 target/release/SHA256SUMS /usr/local/share/prismswitch/SHA256SUMS
-if [ ! -f /etc/prismswitch/config.json ]; then
-    install -D -o root -g root -m 644 assets/config.example.json /etc/prismswitch/config.json
+install -d -o root -g root -m 755 /etc/prismswitch
+if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
+    /usr/local/bin/prismswitch settings-init "$SUDO_USER"
+else
+    /usr/local/bin/prismswitch settings-init
 fi
 /usr/local/bin/prismswitch validate
 /usr/local/bin/prismswitch hotkeys-install --if-safe

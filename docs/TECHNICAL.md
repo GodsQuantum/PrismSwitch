@@ -32,3 +32,7 @@ Use sudo prismswitch restore to recover power settings. Do not delete the runtim
 - Mid-2010 technique: original floe/smc_util README, not an independent certification of this release.
 
 See upstream README and source history. No Thunderbolt TDM implementation.
+
+### Graphical peripheral enrollment
+
+The settings editor uses the same unprivileged SSH pairing command as CLI. Reciprocal identity is checked before deployment. Native authorization can install missing distribution utilities and the fixed root-owned iSight helper on the source; only camera-specific permissions are added when required. User services remain event-driven. See [Peripheral sharing](PERIPHERALS.md). Fresh sound settings are capability-gated; existing preferences are preserved.

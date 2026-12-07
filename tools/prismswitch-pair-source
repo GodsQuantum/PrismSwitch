@@ -1,23 +1,159 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-only
-# Deploy the client to a source that has already established reciprocal SSH trust.
+# Authorize once, then configure a trusted Linux desktop using native SSH.
 set -euo pipefail
-[[ $(id -u) != 0 ]] || { echo 'Run as the iMac desktop user, not root.' >&2; exit 1; }
-usage() { echo 'Usage: prismswitch-pair-source SOURCE_SSH_HOST IMAC_SSH_HOST [--no-mic] [--no-camera]'; exit 2; }
-[[ $# -ge 2 && $1 =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ && $2 =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]] || usage
+die() { echo "$*" >&2; exit 1; }
+[[ $(id -u) != 0 ]] || die 'Run as the iMac desktop user, not root.'
+usage() { echo 'Usage: prismswitch-pair-source [--check|--authorize|--unpair] SOURCE IMAC [--no-mic] [--no-camera]'; exit 2; }
+valid_target() {
+    [[ $1 =~ ^([a-zA-Z_][a-zA-Z0-9._-]*@)?[a-zA-Z0-9][a-zA-Z0-9._-]*$ && $1 != root@* && ${#1} -le 253 ]]
+}
+action=pair
+case ${1:-} in --check|--authorize|--unpair) action=${1#--}; shift;; esac
+[[ $# -ge 2 ]] || usage
+if ! valid_target "$1" || ! valid_target "$2"; then usage; fi
 source=$1 imac=$2; shift 2
-for opt in "$@"; do case $opt in --no-mic|--no-camera) ;; *) usage;; esac; done
+mic=1 camera=1
+for opt in "$@"; do case $opt in --no-mic) mic=0;; --no-camera) camera=0;; *) usage;; esac; done
 here=$(cd -- "$(dirname -- "$0")" && pwd)
 if [[ ! -f $here/prismswitch-share ]]; then here=/usr/local/share/prismswitch/client; fi
-remote() { ssh -o BatchMode=yes -o ConnectTimeout=8 "$source" "$@"; }
-# Only this temporary directory is written; client install is explicit and
-# runs as the target desktop user. The receiving host must trust the iMac.
+remote() { ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ForwardAgent=no -o ConnectTimeout=8 "$source" "$@"; }
+# Never log the host identity; compare it in memory. A wrong reverse address
+# must not silently pair a different iMac or account.
+# shellcheck disable=SC2016
+identity_cmd='cat /etc/machine-id; id -u'
+trust_check() {
+    command -v ssh >/dev/null || die 'Install OpenSSH client on the iMac.'
+    uid=$(remote id -u) || die 'Source SSH is not authorized/reachable. Start its SSH server once if absent, verify host fingerprints and use Authorize SSH.'
+    [[ $uid =~ ^[0-9]+$ && $uid != 0 ]] || die 'Use a non-root desktop account on the source.'
+    expected=$(cat /etc/machine-id; id -u)
+    actual=$(remote "ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ForwardAgent=no -o ConnectTimeout=8 '$imac' '$identity_cmd'") ||
+        die 'Reverse SSH is not authorized/reachable. Use Authorize SSH, and check the iMac address and SSH server.'
+    [[ $actual == "$expected" ]] || die 'The reverse address does not identify this iMac desktop account.'
+}
+check_source_pair() {
+    # shellcheck disable=SC2016
+    remote 'p="${XDG_CONFIG_HOME:-$HOME/.config}/prismswitch/source.env"; if test -f "$p"; then grep -Fxq "PRISMSWITCH_HOST='"$imac"'" "$p"; fi' ||
+        die 'This source already belongs to a different iMac. Unpair it explicitly first.'
+}
+if [[ $action == authorize ]]; then
+    [[ -t 0 && -t 1 ]] || die 'Open this authorization in a terminal; no password is accepted by the GUI.'
+    command -v ssh-copy-id >/dev/null || die 'Install OpenSSH client (ssh-copy-id).'
+    # Keep errors and final instructions visible in a launched terminal.
+    # shellcheck disable=SC2329
+    close_terminal() {
+        local rc=$?
+        echo
+        read -r -p "Press Enter to close this authorization terminal. " _ || :
+        exit "$rc"
+    }
+    trap close_terminal EXIT
+    echo 'Authorize the two existing desktop accounts. Verify new SSH host fingerprints on each prompt.'
+    echo 'Only public keys are exchanged. Passwords and private keys remain with their native SSH accounts.'
+    if [[ $(ssh -G "$source" 2>/dev/null | awk '$1=="user"{print $2;exit}') == root ]]; then
+        die 'Use a non-root desktop account on the source.'
+    fi
+    if ! remote true; then
+        if ! compgen -G "$HOME/.ssh/*.pub" >/dev/null && ! ssh-add -L >/dev/null 2>&1; then
+            echo 'No SSH public key was found. The native key generator will ask where to save it and whether to protect it with a passphrase.'
+            ssh-keygen -t ed25519
+        fi
+        ssh-copy-id -o StrictHostKeyChecking=ask -o ForwardAgent=no -o ConnectTimeout=8 "$source"
+    fi
+    uid=$(remote id -u)
+    [[ $uid =~ ^[0-9]+$ && $uid != 0 ]] || die 'Use a non-root desktop account on the source.'
+    # Native ssh-copy-id prompts run on the iMac terminal over a tty. The
+    # source keeps its own private key; no agent forwarding or password storage.
+    if ! remote "ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=8 '$imac' true"; then
+        # shellcheck disable=SC2016
+        prepare_key='command -v ssh-copy-id >/dev/null || { echo "Install the OpenSSH client on the source."; exit 1; }; if ! find "$HOME/.ssh" -maxdepth 1 -name "*.pub" -print -quit 2>/dev/null | grep -q .; then echo "The source needs its own SSH key."; ssh-keygen -t ed25519 || exit 1; fi'
+        ssh -tt -o StrictHostKeyChecking=yes -o ForwardAgent=no -o ConnectTimeout=8 "$source" "$prepare_key; ssh-copy-id -o StrictHostKeyChecking=ask -o ForwardAgent=no -o ConnectTimeout=8 '$imac'"
+    fi
+    trust_check
+    check_source_pair
+    # Native package managers and sudo ask in this same terminal; only
+    # the explicit authorization operation may install privileged helpers.
+    "$here/prismswitch-native-deps" host "$mic" "$camera"
+    # shellcheck disable=SC2016
+    stage=$(remote 'mktemp -d "${TMPDIR:-/tmp}/prismswitch-client.XXXXXXXX"')
+    [[ $stage =~ ^/[a-zA-Z0-9._/-]+/prismswitch-client\.[a-zA-Z0-9]+$ ]] || die 'Invalid remote staging directory'
+    # Keep terminal output visible even when cleaning up a failed setup.
+    # shellcheck disable=SC2329
+    authorize_cleanup() {
+        local rc=$?
+        remote "rm -f -- '$stage/prismswitch-native-deps' '$stage/prismswitch-usbip-source-admin' '$stage/prismswitch-camera-permissions'; rmdir -- '$stage'" >/dev/null 2>&1 || true
+        echo
+        read -r -p "Press Enter to close this authorization terminal. " _ || :
+        exit "$rc"
+    }
+    trap authorize_cleanup EXIT
+    remote "install -m755 /dev/stdin '$stage/prismswitch-native-deps'" < "$here/prismswitch-native-deps"
+    ssh -tt -o StrictHostKeyChecking=yes -o ForwardAgent=no -o ConnectTimeout=8 "$source" "'$stage/prismswitch-native-deps' source '$mic' '$camera'"
+    if [[ $camera == 1 ]]; then
+        if ! sudo -n -k /usr/local/libexec/prismswitch/camera-lease --check >/dev/null 2>&1; then
+            echo 'Authorize the installed iSight-only command on the iMac (not general passwordless sudo).'
+            sudo /usr/local/libexec/prismswitch/camera-permissions host "$(id -un)"
+        fi
+        sudo -n -k /usr/local/libexec/prismswitch/camera-lease --check
+        for name in prismswitch-usbip-source-admin prismswitch-camera-permissions; do
+            remote "install -m755 /dev/stdin '$stage/$name'" < "$here/$name"
+        done
+        # The source administrator explicitly authorizes installing these
+        # two fixed helpers. No password is passed in arguments or stored.
+        echo 'Prepare the source iSight-only command; its administrator may be prompted.'
+        # shellcheck disable=SC2016
+        prepare_camera='set -e; sudo install -D -o root -g root -m755'
+        ssh -tt -o StrictHostKeyChecking=yes -o ForwardAgent=no -o ConnectTimeout=8 "$source" "$prepare_camera '$stage/prismswitch-usbip-source-admin' /usr/local/libexec/prismswitch/usbip-source-admin; sudo install -D -o root -g root -m755 '$stage/prismswitch-camera-permissions' /usr/local/libexec/prismswitch/camera-permissions; if ! sudo -n -k /usr/local/libexec/prismswitch/usbip-source-admin --check; then sudo /usr/local/libexec/prismswitch/camera-permissions source \"\$(id -un)\"; fi"
+        remote 'sudo -n -k /usr/local/libexec/prismswitch/usbip-source-admin --check'
+    fi
+    echo 'SSH authorization and selected native utilities verified. Return to PrismSwitch Settings and choose Check & pair.'
+    exit 0
+fi
+trust_check
+if [[ $action == unpair ]]; then
+    [[ $(cat /run/prismswitch-display-mode 2>/dev/null || true) != on ]] ||
+        die 'Return to the iMac desktop before unpairing peripherals.'
+    # Do not uninstall a source paired to another iMac.
+    remote "test -x \"\$HOME/.local/bin/prismswitch-source\" && \"\$HOME/.local/bin/prismswitch-source\" uninstall '$imac'"
+    exit 0
+fi
+for name in prismswitch-share prismswitch-source prismswitch-dp-audio; do
+    [[ -f $here/$name ]] || die "Missing installed component: $name"
+done
+remote 'command -v bash >/dev/null && command -v install >/dev/null && command -v systemctl >/dev/null && systemctl --user show-environment >/dev/null' ||
+    die 'Source needs a running non-root Linux systemd user session.'
+if [[ $mic == 1 ]]; then
+    if ! command -v pactl >/dev/null || ! pactl info >/dev/null; then
+        die 'iMac microphone needs PipeWire/PulseAudio compatibility in this user account.'
+    fi
+    remote 'command -v pactl >/dev/null && pactl info >/dev/null' ||
+        die 'Source microphone needs pipewire-pulse (or compatible PulseAudio) in the desktop session.'
+fi
+if [[ $camera == 1 ]]; then
+    sudo -n -k /usr/local/libexec/prismswitch/camera-lease --check >/dev/null ||
+        die 'Camera authorization or native dependencies missing on the iMac. Use Authorize SSH, or deselect camera.'
+    remote 'sudo -n -k /usr/local/libexec/prismswitch/usbip-source-admin --check >/dev/null' ||
+        die 'Camera authorization or native dependencies missing on the source. Use Authorize and prepare, or deselect camera.'
+    expected_helper=$(sha256sum "$here/prismswitch-usbip-source-admin" | awk '{print $1}')
+    actual_helper=$(remote 'sha256sum /usr/local/libexec/prismswitch/usbip-source-admin' | awk '{print $1}')
+    [[ $expected_helper == "$actual_helper" ]] || die 'Source camera helper needs an update. Use Authorize and prepare.'
+fi
+check_source_pair
+if [[ $action == check ]]; then
+    echo 'SSH trust and selected dependencies verified. Devices are attached only in monitor mode.'
+    exit 0
+fi
+# Avoid interrupting an active microphone or camera session during upgrades.
+[[ $(cat /run/prismswitch-display-mode 2>/dev/null || true) != on ]] ||
+    die 'Return to the iMac desktop before pairing or updating peripherals.'
 # shellcheck disable=SC2016
 stage=$(remote 'mktemp -d "${TMPDIR:-/tmp}/prismswitch-client.XXXXXXXX"')
-[[ $stage =~ ^/[a-zA-Z0-9._/-]+/prismswitch-client\.[a-zA-Z0-9]+$ ]] || exit 1
+[[ $stage =~ ^/[a-zA-Z0-9._/-]+/prismswitch-client\.[a-zA-Z0-9]+$ ]] || die 'Invalid remote staging directory'
 cleanup() { remote "rm -f -- '$stage/prismswitch-source' '$stage/prismswitch-share' '$stage/prismswitch-dp-audio'; rmdir -- '$stage'" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 for name in prismswitch-share prismswitch-source prismswitch-dp-audio; do
     remote "install -m755 /dev/stdin '$stage/$name'" < "$here/$name"
 done
 remote "'$stage/prismswitch-source' install '$imac' $*"
+remote 'systemctl --user is-active --quiet prismswitch-source.service' || die 'Source subscription is not running.'
+echo 'PRISM_PAIR_PASS: source configured; peripherals follow monitor mode.'

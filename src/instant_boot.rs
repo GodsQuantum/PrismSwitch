@@ -255,8 +255,8 @@ fn prepare(settings: &Settings, c: &Config) -> Result<()> {
         require_inactive(unit)?;
     }
     ensure!(
-        c.audio_passthrough && !c.user.is_empty(),
-        "configure DP audio and the existing paired peripheral account first"
+        !c.user.is_empty(),
+        "configure the existing non-root peripheral account first"
     );
     if let Some(profile) = &settings.cpu_profile {
         ensure!(

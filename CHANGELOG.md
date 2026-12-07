@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.3 — setup from the iMac
+
+- Fresh installations enable native DP audio only when qualified hardware and ALSA utilities are detected. Saved preferences are preserved; a fresh sudo installation records its existing non-root desktop account. Disabling speakers no longer prevents a qualified monitor startup.
+- Sound and devices tab: select relay/DSP, authorize SSH both ways, prepare missing native utilities, pair or unpair a Linux desktop, choose mic/camera independently.
+- Native SSH prompts and host-key verification; no credential storage. Camera authorization is scoped to the installed iSight helpers and fixed local SSH tunnel. No generic passwordless sudo.
+- Reuse the existing event-driven source service, with compatible restart settings on older systemd. Updated EN/FR/ZH screenshots and first-install guide.
+- Native boot enrollment remains a separately qualified backend; no universal RAM bootstrap is claimed.
+
 ## 0.5.2 — desktop-independent Ultra Eco restart
 
 - Ctrl+Alt+U requests a clean hardware restart directly through logind, including from a locked session or greeter. No confirmation or desktop-specific API. Shutdown inhibitors remain authoritative; never force a reboot.

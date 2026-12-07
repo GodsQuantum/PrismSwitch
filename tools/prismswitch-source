@@ -2,21 +2,38 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # Pair a Linux desktop to one trusted iMac. Native systemd user lifecycle.
 set -euo pipefail
-usage() { echo 'Usage: prismswitch-source install SSH_HOST [--no-mic] [--no-camera] | watch | status | uninstall'; exit 2; }
+usage() { echo 'Usage: prismswitch-source install SSH_HOST [--no-mic] [--no-camera] | watch | status | uninstall [IMAC_SSH_HOST]'; exit 2; }
 [[ $(id -u) != 0 ]] || { echo 'Run as the desktop user.' >&2; exit 1; }
 config=${XDG_CONFIG_HOME:-$HOME/.config}/prismswitch/source.env
 units=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
 bin=$HOME/.local/bin
 case ${1:-} in
 install)
-    shift; [[ $# -ge 1 && $1 =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]] || usage
+    shift; [[ $# -ge 1 && $1 =~ ^([a-zA-Z_][a-zA-Z0-9._-]*@)?[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]] || usage
     host=$1; shift; mic=1 camera=1
     for opt in "$@"; do case $opt in --no-mic) mic=0;; --no-camera) camera=0;; *) usage;; esac; done
-    for cmd in ssh systemctl install pactl; do command -v "$cmd" >/dev/null || { echo "Missing $cmd" >&2; exit 1; }; done
-    if [[ $camera == 1 ]]; then command -v usbip >/dev/null || { echo 'Install your distribution usbip package (or use --no-camera).' >&2; exit 1; }; fi
-    ssh -o BatchMode=yes -o ConnectTimeout=8 "$host" 'command -v prismswitch >/dev/null && prismswitch --help | grep -q watch-mode' || { echo 'Update PrismSwitch on the iMac and establish trusted SSH first.' >&2; exit 1; }
+    for cmd in ssh systemctl install; do command -v "$cmd" >/dev/null || { echo "Missing $cmd" >&2; exit 1; }; done
+    if [[ $mic == 1 ]]; then
+        if ! command -v pactl >/dev/null || ! pactl info >/dev/null; then
+            echo "PipeWire/PulseAudio user session required." >&2; exit 1
+        fi
+    fi
+    if [[ $camera == 1 ]]; then
+        sudo -n -k /usr/local/libexec/prismswitch/usbip-source-admin --check >/dev/null ||
+            { echo 'Prepare the iSight-only permission, or use --no-camera.' >&2; exit 1; }
+    fi
+    [[ $host != root@* && ${#host} -le 253 ]] || usage
+    ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ForwardAgent=no -o ConnectTimeout=8 "$host" 'command -v prismswitch >/dev/null && prismswitch --help | grep -q watch-mode' || { echo 'Update PrismSwitch on the iMac and establish trusted SSH first.' >&2; exit 1; }
     here=$(cd -- "$(dirname -- "$0")" && pwd)
+    if [[ -f $config ]] && ! grep -Fxq "PRISMSWITCH_HOST=$host" "$config"; then
+        echo 'A different iMac is already paired. Unpair it explicitly before replacing it.' >&2; exit 1
+    fi
     mkdir -p "$bin" "$units" "$(dirname "$config")"
+    version=$(systemctl --version | awk 'NR==1{print $2}')
+    backoff=''
+    if [[ $version =~ ^[0-9]+$ && $version -ge 254 ]]; then
+        backoff=$'RestartSteps=5\nRestartMaxDelaySec=1min'
+    fi
     systemctl --user stop prismswitch-source.service prismswitch-share@mic.service prismswitch-share@camera.service 2>/dev/null || true
     if [[ $here != "$bin" ]]; then
         install -m755 "$here/prismswitch-share" "$bin/prismswitch-share"
@@ -39,8 +56,6 @@ EnvironmentFile=%E/prismswitch/source.env
 ExecStart=%h/.local/bin/prismswitch-source watch
 Restart=on-failure
 RestartSec=10s
-RestartSteps=5
-RestartMaxDelaySec=1min
 KillMode=mixed
 TimeoutStopSec=15s
 
@@ -62,11 +77,15 @@ EnvironmentFile=%E/prismswitch/source.env
 ExecStart=%h/.local/bin/prismswitch-share --managed %i ${PRISMSWITCH_HOST}
 Restart=on-failure
 RestartSec=10s
-RestartSteps=5
-RestartMaxDelaySec=1min
 KillMode=mixed
 TimeoutStopSec=15s
 UNIT
+    if [[ -n $backoff ]]; then
+        for service in prismswitch-source.service prismswitch-share@.service; do
+            # Add in the existing [Service] section, not [Install].
+            sed -i "/^RestartSec=10s$/a RestartSteps=5\nRestartMaxDelaySec=1min" "$units/$service"
+        done
+    fi
     mkdir -p "$units/prismswitch-share@mic.service.d"
     cat > "$units/prismswitch-share@mic.service.d/pulse-lifecycle.conf" <<'UNIT'
 [Unit]
@@ -74,11 +93,13 @@ PartOf=pipewire-pulse.service
 UNIT
     systemctl --user daemon-reload
     systemctl --user enable --now prismswitch-source.service
+    systemctl --user is-active --quiet prismswitch-source.service
     echo "Paired with $host. Existing default devices are not changed."
     ;;
 watch)
-    [[ $# == 1 && ${PRISMSWITCH_HOST:-} =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]] || usage
+    [[ $# == 1 && ${PRISMSWITCH_HOST:-} =~ ^([a-zA-Z_][a-zA-Z0-9._-]*@)?[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]] || usage
     pid='' lease='' reader=''
+    [[ $PRISMSWITCH_HOST != root@* && ${#PRISMSWITCH_HOST} -le 253 ]] || usage
     marker=${XDG_RUNTIME_DIR:?No desktop runtime directory}/prismswitch-external
     rm -f -- "$marker"
     # shellcheck disable=SC2329
@@ -90,7 +111,7 @@ watch)
     }
     trap cleanup EXIT
     trap 'exit 0' TERM HUP INT
-    coproc MODEWATCH { exec ssh -T -o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=15 -o ServerAliveCountMax=2 "$PRISMSWITCH_HOST" prismswitch watch-mode; }
+    coproc MODEWATCH { exec ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o ForwardAgent=no -o ConnectTimeout=8 -o ServerAliveInterval=15 -o ServerAliveCountMax=2 "$PRISMSWITCH_HOST" prismswitch watch-mode; }
     pid=$MODEWATCH_PID
     exec {reader}<&"${MODEWATCH[0]}"
     exec {lease}>&"${MODEWATCH[1]}"
@@ -110,6 +131,12 @@ watch)
     ;;
 status) systemctl --user --no-pager status prismswitch-source.service prismswitch-share@mic.service prismswitch-share@camera.service || true;;
 uninstall)
+    shift
+    if [[ $# == 1 ]]; then
+        if [[ ! -f $config ]] || ! grep -Fxq "PRISMSWITCH_HOST=$1" "$config"; then
+            echo 'Source is not paired to this iMac.' >&2; exit 1
+        fi
+    elif [[ $# != 0 ]]; then usage; fi
     systemctl --user disable --now prismswitch-source.service 2>/dev/null || true
     systemctl --user stop prismswitch-share@mic.service prismswitch-share@camera.service 2>/dev/null || true
     rm -f "$units/prismswitch-source.service" "$units/prismswitch-share@.service" "$units/prismswitch-share@mic.service.d/pulse-lifecycle.conf" "$config"

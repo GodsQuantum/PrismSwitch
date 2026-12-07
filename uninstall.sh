@@ -19,8 +19,12 @@ if [ -f /etc/keyd/prismswitch.conf ]; then
     rm /etc/keyd/prismswitch.conf
     if systemctl is-active --quiet keyd.service; then keyd reload; fi
 fi
-rm -f /run/prismswitch-display-mode /usr/local/libexec/prismswitch/camera-lease /usr/local/bin/prismswitch-pair-source
-rm -f /usr/local/share/prismswitch/client/prismswitch-source /usr/local/share/prismswitch/client/prismswitch-share /usr/local/share/prismswitch/client/prismswitch-dp-audio
+rm -f /run/prismswitch-display-mode /usr/local/libexec/prismswitch/camera-lease /usr/local/libexec/prismswitch/camera-permissions /usr/local/bin/prismswitch-pair-source
+rm -f /usr/local/share/prismswitch/client/prismswitch-source /usr/local/share/prismswitch/client/prismswitch-share /usr/local/share/prismswitch/client/prismswitch-dp-audio /usr/local/share/prismswitch/client/prismswitch-native-deps /usr/local/share/prismswitch/client/prismswitch-usbip-source-admin /usr/local/share/prismswitch/client/prismswitch-camera-permissions
+# Remove only the root-owned, explicitly marked policy installed by the app.
+for policy in /etc/sudoers.d/prismswitch-camera-host-*; do
+    if [ -f "$policy" ] && [ ! -L "$policy" ] && grep -Fxq '# PrismSwitch iSight-only permission' "$policy"; then rm -- "$policy"; fi
+done
 rm -f /usr/local/bin/prismswitch /usr/local/libexec/prismswitch/SmcDumpKey /usr/local/share/icons/hicolor/scalable/apps/prismswitch.svg
 rm -f /usr/local/bin/prismswitch-settings /usr/local/share/applications/prismswitch-settings.desktop /usr/local/lib/systemd/system/prismswitch-thermal-check.service
 rm -f /usr/local/libexec/prismswitch/prismswitch-boot-settings.py /usr/local/libexec/prismswitch/prismswitch-limine-refresh.py /usr/local/libexec/prismswitch/prismswitch-ram-trial.py

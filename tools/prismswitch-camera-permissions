@@ -1,0 +1,54 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Explicit administrator-only enrollment. This script is never in the
+# passwordless policy it creates. No shell, systemd-run, usbip or modprobe grant.
+set -euo pipefail
+export PATH=/usr/bin:/usr/sbin:/bin:/sbin LC_ALL=C
+umask 077
+die() { echo "$*" >&2; exit 1; }
+[[ $EUID == 0 && $# == 2 && $1 =~ ^(host|source)$ &&
+   $2 =~ ^[a-zA-Z_][a-zA-Z0-9_.-]*$ && $2 != root ]] || exit 2
+role=$1 user=$2
+uid=$(id -u "$user")
+[[ $uid =~ ^[0-9]+$ && $uid != 0 ]] || exit 2
+case $role in
+    host) helper=/usr/local/libexec/prismswitch/camera-lease;;
+    source) helper=/usr/local/libexec/prismswitch/usbip-source-admin;;
+esac
+[[ -f $helper && ! -L $helper && $(stat -c '%u:%a' "$helper") == 0:755 ]] || die 'Root-owned installed camera helper required.'
+parent=$(dirname "$helper")
+while [[ $parent != / ]]; do
+    [[ -d $parent && ! -L $parent && $(stat -c %u "$parent") == 0 ]] || die 'Unsafe installed helper directory'
+    mode=$(stat -c %a "$parent")
+    (( (8#$mode & 022) == 0 )) || die 'Writable installed helper directory'
+    parent=$(dirname "$parent")
+done
+"$helper" --check
+[[ -d /etc/sudoers.d && ! -L /etc/sudoers.d && $(stat -c %u /etc/sudoers.d) == 0 ]] || die 'No standard sudoers.d directory.'
+target="/etc/sudoers.d/prismswitch-camera-$role-$uid"
+if [[ -e $target || -L $target ]]; then
+    [[ -f $target && ! -L $target && $(stat -c '%u:%a' "$target") == 0:440 ]] || die 'Unmanaged sudo policy exists.'
+    grep -Fxq '# PrismSwitch iSight-only permission' "$target" || die 'Unmanaged sudo policy exists.'
+fi
+visudo -c >/dev/null
+old=''
+if [[ -f $target ]]; then old=$(cat "$target"); fi
+tmp=$(mktemp /etc/sudoers.d/.prismswitch-camera.XXXXXXXX)
+trap 'rm -f -- "$tmp"' EXIT
+printf '# PrismSwitch iSight-only permission\n%s ALL=(root) NOPASSWD: NOSETENV: %s\n' "$user" "$helper" > "$tmp"
+chmod 440 "$tmp"
+visudo -c -f "$tmp" >/dev/null
+mv -f -- "$tmp" "$target"
+# Confirm native sudoers inclusion and noninteractive permission without
+# using a cached administrator credential. Compensate a failed edit.
+if ! visudo -c >/dev/null || ! runuser -u "$user" -- sudo -n -k "$helper" --check >/dev/null; then
+    if [[ -n $old ]]; then
+        printf '%s\n' "$old" > "$tmp"
+        chmod 440 "$tmp"
+        mv -f -- "$tmp" "$target"
+    else
+        rm -f -- "$target"
+    fi
+    die 'Camera authorization could not be verified; policy was not retained.'
+fi
+echo "Authorized only the installed iSight $role helper for $user."

@@ -24,7 +24,7 @@
 
 Linux x86-64, systemd, applesmc et son ABI d'indexation SMC, Rust 1.85+ (compilation uniquement), GCC et une source DisplayPort native compatible. DPMS : KDE Wayland avec kscreen-doctor ou X11 avec xset. Gardez un accès SSH pour la récupération. La forme Mini DisplayPort du connecteur ne garantit pas la compatibilité.
 
-**Version de développement 0.5.2 :** le routage matériel et le démarrage/retour RAM ont été qualifiés sur un iMac11,1 de référence. Les tests du nouveau contrôleur et des outils Python passent sur Debian 13, Fedora 43 et Arch Linux ; cela ne certifie pas tous les démarrages natifs. L'appui physique Power et les mesures électriques restent à confirmer. Voir [Instant Monitor et la matrice de qualification](INSTANT_MONITOR.md).
+**Version de développement 0.5.3 :** le routage matériel et le démarrage/retour RAM ont été qualifiés sur un iMac11,1 de référence. Les tests du nouveau contrôleur et des outils Python passent sur Debian 13, Fedora 43 et Arch Linux ; cela ne certifie pas tous les démarrages natifs. L'appui physique Power et les mesures électriques restent à confirmer. Voir [Instant Monitor et la matrice de qualification](INSTANT_MONITOR.md).
 
 ## Installation
 
@@ -54,6 +54,18 @@ Ouvrir **Réglages PrismSwitch** dans le menu des applications, ou lancer `prism
 - **Deux cases cochées :** après un arrêt propre, démarrage du moniteur en RAM ; le disque Linux reste démonté pendant l’utilisation en moniteur ; un nouvel appui sur Power ouvre Linux. U redémarre directement dans ce mode, même verrouillé. Si RAM est indisponible, le moniteur actuel sur disque reste le mode de secours.
 
 Modifier ou désactiver chaque raccourci, y compris les profils personnalisés. Sur une installation Limine déjà qualifiée, choisir le parcours moniteur par défaut avec le bouton Power et la préférence Ultra Eco RAM après arrêt Linux propre. Désactiver ce parcours rétablit le démarrage Linux normal et conserve les entrées de récupération manuelles. Les réglages de démarrage s'appliquent au prochain boot ; enregistrer ne redémarre pas la machine. L'interface n'installe pas de backend de démarrage non qualifié. L'assistant en terminal reste disponible.
+
+## Configuration initiale depuis l’iMac
+
+![Réglages du son et des périphériques](peripherals-screenshot.fr.png)
+
+1. Brancher le DisplayPort et relier les deux machines au même réseau local de confiance. Installer PrismSwitch uniquement sur l’iMac. Le partage de périphériques exige un serveur SSH fonctionnel sur les deux machines, contrairement à l’image et au son.
+2. Dans **Son et périphériques**, choisir les haut-parleurs, le micro et la webcam. Indiquer le compte SSH de la source, par exemple `alex@192.0.2.10`. Avec une IPv4, l’éditeur suggère l’adresse de retour de l’iMac selon la route locale.
+3. Au premier appairage, cliquer sur **Autoriser et préparer**. Les invites natives d’OpenSSH apparaissent dans le terminal de l’iMac, y compris les autorisations du compte distant et les éventuelles demandes administrateur. Vérifier les empreintes des hôtes. Les seuls utilitaires natifs manquants sont installés avec accord sur les distributions prises en charge ; les permissions caméra se limitent aux deux commandes iSight installées. Aucun sudo général sans mot de passe n’est ajouté. PrismSwitch ne transfère ni ne stocke les mots de passe ou clés privées.
+4. Cliquer sur **Vérifier et appairer**. L’iMac transmet les scripts et le service utilisateur systemd existants par SSH. Pas de seconde interface, application complète ou service Internet. Le micro et la caméra apparaissent en mode moniteur puis se libèrent au retour ordinateur. Les périphériques par défaut ne sont pas imposés.
+5. Sur un backend de démarrage déjà qualifié, sélectionner Power et RAM dans **Démarrage et raccourcis**. Une nouvelle intégration non qualifiée nécessite encore une préparation : aucun chargeur d’amorçage n’est configuré à l’aveugle.
+
+Si aucun serveur SSH ne fonctionne sur la source, son activation initiale sur celle-ci (ou via un autre accès administrateur autorisé) est incontournable. Ensuite, toute cette configuration se pilote depuis l’iMac, y compris les autorisations administrateur distantes. Voir [Partage des périphériques](PERIPHERALS.md).
 
 ## Raccourcis
 
@@ -86,9 +98,9 @@ Voir [l'exemple de configuration](../assets/config.example.json) et le [guide te
 
 ### Relais audio DisplayPort facultatif (iMac11,1)
 
-Installer `alsa-utils`, puis activer `"audio_passthrough": true` dans `/etc/prismswitch/config.json` ou via l'assistant. Le codec CS4206 est détecté automatiquement. Le relais ALSA natif `alsaloop` tourne dans une unité systemd transitoire non privilégiée uniquement en mode écran externe (normal ou éco). Au retour en mode interne, il est arrêté et le réglage de capture IEC958 initial est restauré. `sudo prismswitch audio-sync` réconcilie le son sans basculer l'écran ; `status` indique l'état des périphériques, pas l'audition physique.
+Installer `alsa-utils`. Une nouvelle installation active le relais si le codec qualifié et les outils ALSA sont détectés ; modifier ce choix dans **Son et périphériques**. Le codec CS4206 est détecté automatiquement. Le relais ALSA natif `alsaloop` tourne dans une unité systemd transitoire non privilégiée uniquement en mode écran externe (normal ou éco). Au retour en mode interne, il est arrêté et le réglage de capture IEC958 initial est restauré. `sudo prismswitch audio-sync` réconcilie le son sans basculer l'écran ; `status` indique l'état des périphériques, pas l'audition physique.
 
-La voie testée est PCM stéréo 48 kHz. Sélectionner la sortie numérique de l'iMac côté source. Sous WirePlumber 0.5, le maintien de l'horloge PCM même sans lecture évite les parasites à l'arrêt du flux : voir la règle ciblant `Color LCD` dans le [README anglais](../README.md#optional-displayport-audio-relay-imac111). Les débranchements, redémarrages de la source, autres fréquences et autres modèles nécessitent des tests séparés. Le relais est désactivé par défaut.
+La voie testée est PCM stéréo 48 kHz. Sélectionner la sortie numérique de l'iMac côté source. Sous WirePlumber 0.5, le maintien de l'horloge PCM même sans lecture évite les parasites à l'arrêt du flux : voir la règle ciblant `Color LCD` dans le [README anglais](../README.md#optional-displayport-audio-relay-imac111). Les débranchements, redémarrages de la source, autres fréquences et autres modèles nécessitent des tests séparés. Les préférences déjà enregistrées sont conservées.
 
 Désinstallation : sudo ./uninstall.sh. Les paquets système, les autres réglages keyd, l'entrée actuelle et la configuration PrismSwitch sont conservés.
 
@@ -106,4 +118,4 @@ Fork indépendant de floe/smc_util. Le nouveau contrôleur est GPL-2.0-only ; le
 
 Sur iMac11,1, installez `alsa-utils` et `swh-plugins`, puis activez les options `audio_passthrough` et `audio_dsp` dans l’assistant. Le profil ALSA quatre canaux s’inspire du layout AppleALC 81 ; retour stéréo si indisponible. Le rendu acoustique reste à valider. Le partage volontaire de l’iSight et du microphone via SSH est documenté dans [Peripheral sharing](PERIPHERALS.md). Aucun périphérique n’est exporté automatiquement.
 
-**0.5.0 — Appairage automatique :** depuis l’iMac, `prismswitch-pair-source SOURCE_SSH_ALIAS IMAC_SSH_ALIAS` installe le client sur une machine Linux de confiance. Webcam et micro suivent le mode moniteur, sans imposer le périphérique par défaut ; `--no-camera` et `--no-mic` permettent de les désactiver. Voir [périphériques](PERIPHERALS.md).
+**Appairage en ligne de commande :** après la préparation graphique, `prismswitch-pair-source SOURCE_SSH_ALIAS IMAC_SSH_ALIAS` installe le client sur une machine Linux de confiance. Webcam et micro suivent le mode moniteur, sans imposer le périphérique par défaut ; `--no-camera` et `--no-mic` permettent de les désactiver. Voir [périphériques](PERIPHERALS.md).

@@ -1,0 +1,88 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Narrow root helper for the source: only iSight over the fixed local SSH tunnel.
+set -euo pipefail
+export PATH=/usr/bin:/usr/sbin:/bin:/sbin LC_ALL=C
+umask 077
+die() { echo "$*" >&2; exit 1; }
+if [[ $# == 1 && $1 == --protocol ]]; then echo 2; exit 0; fi
+[[ $EUID == 0 ]] || die 'Administrator authorization required for iSight import.'
+check() {
+    for cmd in usbip modprobe flock; do command -v "$cmd" >/dev/null || die "Missing $cmd"; done
+    for mod in vhci_hcd uvcvideo; do
+        [[ -d /sys/module/$mod ]] || modprobe -n "$mod" >/dev/null
+    done
+    if [[ -d /sys/module/vhci_hcd ]]; then usbip port >/dev/null; fi
+}
+if [[ $# == 1 && $1 == --check ]]; then
+    check
+    echo PRISM_CAMERA_SOURCE_READY
+    exit 0
+fi
+[[ $# == 2 && $1 =~ ^(attach|detach)$ && $2 =~ ^[0-9]+-[0-9]+(\.[0-9]+)*$ && ${#2} -le 80 ]] || exit 2
+action=$1 bus=$2
+check
+# Match the exact imported URL, not a prefix or another user's USB/IP device.
+port_for() {
+    usbip port | awk -v url="usbip://127.0.0.1:32400/$bus" '
+        function flush() {
+            if(hit && camera && p~/^[0-9]+$/) {print p+0;count++}
+            else if(hit) bad=1
+            hit=camera=0
+        }
+        /^Port [0-9]+:/ {flush();p=$2;sub(/:$/,"",p)}
+        tolower($0)~/\(05ac:8502\)/ {camera=1}
+        {for(i=1;i<=NF;i++) if($i==url) hit=1}
+        END {flush();if(count>1 || bad) exit 1}'
+}
+# No generic host, arbitrary TCP port, bind, module or USB detach arguments.
+[[ ! -L /run/prismswitch-source-admin ]] || die 'Unsafe runtime directory'
+if [[ ! -d /run/prismswitch-source-admin ]]; then install -d -m700 -o root -g root /run/prismswitch-source-admin; fi
+[[ $(stat -c '%u:%a' /run/prismswitch-source-admin) == 0:700 ]] || die 'Unsafe runtime directory'
+exec 9>/run/prismswitch-source-admin/camera.lock
+flock -w 10 9 || die 'Another camera operation is active'
+caller=${SUDO_UID:-0}
+[[ $caller =~ ^[0-9]+$ ]] || die 'Invalid caller'
+record=/run/prismswitch-source-admin/lease-$bus
+if [[ $action == detach ]]; then
+    [[ -f $record ]] || exit 0
+    read -r owner expected < "$record"
+    [[ $owner == "$caller" && ( $expected == pending || $expected =~ ^[0-9]+$ ) ]] || die 'This caller does not own the lease'
+    if [[ -d /sys/module/vhci_hcd ]]; then
+        port=$(port_for)
+        if [[ -n $port ]]; then
+            [[ $port =~ ^[0-9]+$ && ( $expected == pending || $port == "$expected" ) ]] || die 'Imported port changed'
+            usbip detach -p "$port"
+        fi
+    fi
+    rm -f -- "$record"
+    exit 0
+fi
+modprobe vhci_hcd
+modprobe uvcvideo
+port=$(port_for)
+[[ -z $port ]] || die 'The requested iSight is already attached'
+if [[ -f $record ]]; then
+    read -r owner _ < "$record"
+    [[ $owner == "$caller" ]] || die 'Another user owns the previous lease'
+    rm -f -- "$record"
+fi
+# The native USB/IP listing must identify exactly the supported camera.
+# The list and attach both use the same fixed loopback endpoint.
+listed=$(usbip --tcp-port 32400 list -r 127.0.0.1)
+awk -v bus="$bus:" '$1==bus {seen++; if(tolower($0)~/\(05ac:8502\)/) matched++} END {exit !(seen==1 && matched==1)}' <<<"$listed" ||
+    die 'The SSH tunnel does not expose the expected iSight.'
+printf '%s pending\n' "$caller" > "$record"
+# Preserve the pending record on failure so the owning user can safely
+# release a partially imported port; never detach a foreign USB device.
+usbip --tcp-port 32400 attach -r 127.0.0.1 -b "$bus" >&2
+for _ in {1..20}; do
+    port=$(port_for)
+    if [[ $port =~ ^[0-9]+$ ]]; then
+        printf '%s %s\n' "$caller" "$port" > "$record"
+        printf '%s\n' "$port"
+        exit 0
+    fi
+    sleep .25
+done
+die 'Unable to identify attached iSight port'

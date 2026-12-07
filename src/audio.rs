@@ -75,6 +75,14 @@ fn card(sys: &Path) -> Result<Card> {
     find_card(Path::new("/proc/asound"))
 }
 
+/// Read-only capability check; no mixer or PCM is changed.
+pub fn available(sys: &Path) -> bool {
+    card(sys).is_ok()
+        && ["/usr/bin/amixer", "/usr/bin/alsaloop"]
+            .iter()
+            .all(|p| Path::new(p).is_file())
+}
+
 fn loaded() -> Result<bool> {
     Ok(exec(
         "systemctl",

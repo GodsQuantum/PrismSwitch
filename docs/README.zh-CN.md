@@ -24,7 +24,7 @@
 
 需要 Linux x86-64、systemd、applesmc 的 SMC 键索引 sysfs 接口、Rust 1.85+（仅构建时）、GCC 和兼容的原生 DP 信号源及线缆。KDE Wayland 的 DPMS 需要 kscreen-doctor，X11 需要 xset。请保留 SSH 连接以便恢复。接口形状相同不代表硬件兼容。
 
-**0.5.2 开发预览版：** 已在一台参考 iMac11,1 上验证硬件路由、RAM 启动及返回已安装系统。更新后的控制器和 Python 测试在 Debian 13、Fedora 43 和 Arch Linux 中通过，但不代表所有发行版的原生启动均已验证。实体电源键操作与插座功耗实测仍待确认。参见 [Instant Monitor 与验证矩阵](INSTANT_MONITOR.md)。
+**0.5.3 开发预览版：** 已在一台参考 iMac11,1 上验证硬件路由、RAM 启动及返回已安装系统。更新后的控制器和 Python 测试在 Debian 13、Fedora 43 和 Arch Linux 中通过，但不代表所有发行版的原生启动均已验证。实体电源键操作与插座功耗实测仍待确认。参见 [Instant Monitor 与验证矩阵](INSTANT_MONITOR.md)。
 
 ## 安装
 
@@ -54,6 +54,18 @@ sudo prismswitch configure
 - **两项均勾选：** 正常关机后从内存启动显示器，使用显示器期间不挂载 Linux 磁盘；再次按电源键进入 Linux。U 即使在锁屏时也会直接重启进入此模式。若 RAM 不可用，则使用当前磁盘显示器模式。
 
 可以独立修改或禁用每个快捷键，包括自定义节能配置。在已通过验证的 Limine 安装中，可选择默认的电源键显示器流程，以及 Linux 正常关机后是否优先选择 Ultra Eco RAM。禁用该流程将恢复正常 Linux 启动，保留手动恢复入口。启动设置在下次启动时生效；保存设置不会重启电脑。图形界面不会安装未经验证的启动集成。终端向导仍然可用。
+
+## 在 iMac 上完成一次性设置
+
+![声音和设备设置](peripherals-screenshot.zh-CN.png)
+
+1. 连接 DisplayPort，并让两台电脑处于同一个可信局域网。只在 iMac 安装 PrismSwitch。共享外设要求两台电脑的 SSH 服务正常运行；图像和声音不需要 SSH。
+2. 打开 **声音和设备**，选择扬声器、麦克风和摄像头。输入源电脑的 SSH 用户名及地址，例如 `alex@192.0.2.10`。输入 IPv4 地址时，程序会根据本机路由建议 iMac 的返回地址。
+3. 首次配对选择 **授权并准备**。在 iMac 终端中完成原生 OpenSSH 提示、主机指纹验证及所需的管理员授权。经确认后仅安装支持的发行版中缺少的原生工具，并仅授权已安装的 iSight 命令，不授予通用免密码 sudo。PrismSwitch 不传输或存储密码与私钥。
+4. 选择 **检查并配对**。iMac 通过 SSH 部署现有脚本和 systemd 用户服务，无需第二个图形程序、完整应用或互联网服务。显示器模式下麦克风和摄像头自动连接，返回电脑模式时断开，不强制修改默认设备。
+5. 在已验证的启动后端上，通过 **启动和快捷键** 选择电源键及 RAM。新的未验证启动集成仍需准备，程序不会自动修改未知引导配置。
+
+如果源电脑没有运行 SSH 服务，必须在该电脑上启用一次（或通过其他已授权的管理方式）。之后可在 iMac 上完成全部配对操作，包括远程管理员提示。参阅[外设共享指南](PERIPHERALS.md)。
 
 ## 快捷键
 
@@ -86,9 +98,9 @@ Eco 保留已安装的操作系统和正在运行的应用。Ultra Eco RAM 是�
 
 ### 可选 DisplayPort 音频转发（iMac11,1）
 
-安装 `alsa-utils`，在 `/etc/prismswitch/config.json` 中设置 `"audio_passthrough": true`，或使用配置向导。PrismSwitch 自动识别 CS4206，通过原生 `alsaloop` 和临时非特权 systemd 服务在外部显示模式（普通和节能）转发音频，返回内部显示时停止并恢复原 IEC958 采集开关。`sudo prismswitch audio-sync` 不切换屏幕即可同步音频状态。`status` 验证设备状态，不代表扬声器实际发声。
+安装 `alsa-utils`。全新安装检测到经过验证的编解码器和 ALSA 工具时自动启用转发；可在 **声音和设备** 中修改。PrismSwitch 自动识别 CS4206，通过原生 `alsaloop` 和临时非特权 systemd 服务在外部显示模式（普通和节能）转发音频，返回内部显示时停止并恢复原 IEC958 采集开关。`sudo prismswitch audio-sync` 不切换屏幕即可同步音频状态。`status` 验证设备状态，不代表扬声器实际发声。
 
-已测试的音频格式为 48 kHz 双声道 PCM。信号源应选择 iMac 的 HDMI/DP 音频输出。WirePlumber 0.5 下可参考[英文说明](../README.md#optional-displayport-audio-relay-imac111)的 `Color LCD` 专用规则即使没有播放也保持 PCM 时钟，避免空闲噪声。断线、信号源重启、其他采样率和机型仍需验证。默认禁用音频转发。
+已测试的音频格式为 48 kHz 双声道 PCM。信号源应选择 iMac 的 HDMI/DP 音频输出。WirePlumber 0.5 下可参考[英文说明](../README.md#optional-displayport-audio-relay-imac111)的 `Color LCD` 专用规则即使没有播放也保持 PCM 时钟，避免空闲噪声。断线、信号源重启、其他采样率和机型仍需验证。更新保留已保存的音频偏好。
 
 卸载：sudo ./uninstall.sh。保留系统软件包、其他 keyd 设置、当前输入和 PrismSwitch 配置。
 
@@ -106,4 +118,4 @@ Eco 保留已安装的操作系统和正在运行的应用。Ultra Eco RAM 是�
 
 iMac11,1 可选用四声道 ALSA 音频校正（`alsa-utils`、`swh-plugins`）；在配置向导中启用 `audio_passthrough` 和 `audio_dsp`。不可用时回退至立体声。实际声学效果仍待验证。通过 SSH 按需共享摄像头及麦克风，参见 [Peripheral sharing](PERIPHERALS.md)。安装不会自动共享外设。
 
-**0.5.0 — 自动配对：** 在 iMac 上运行 `prismswitch-pair-source SOURCE_SSH_ALIAS IMAC_SSH_ALIAS`，向受信任的 Linux 信号源安装客户端。摄像头和麦克风随外部显示模式连接或断开，不强制更改默认设备。可用 `--no-camera` 或 `--no-mic` 禁用。参见 [外设文档](PERIPHERALS.md)。
+**命令行配对：** 完成图形化授权准备后，在 iMac 上运行 `prismswitch-pair-source SOURCE_SSH_ALIAS IMAC_SSH_ALIAS`，向受信任的 Linux 信号源安装客户端。摄像头和麦克风随外部显示模式连接或断开，不强制更改默认设备。可用 `--no-camera` 或 `--no-mic` 禁用。参见 [外设文档](PERIPHERALS.md)。

@@ -15,7 +15,7 @@ The default U shortcut (customizable or disableable) requests a clean hardware r
 
 ## Settings
 
-Run `prismswitch-settings` as a regular user with Python 3, Tkinter, pkexec and a desktop authorization agent installed. Keyd provides optional system-wide shortcuts. The same Rust validator is used by the GUI and terminal. Existing unrelated keyd configurations are preserved. Saving is explicit, and invalid or conflicting shortcuts are refused.
+Run `prismswitch-settings` as a regular user with Python 3, Tkinter, pkexec and a desktop authorization agent installed. Keyd provides optional system-wide shortcuts. The same Rust validator is used by the GUI and terminal. Existing unrelated keyd configurations are preserved. Saving is explicit, and invalid or conflicting shortcuts are refused. The second tab configures sound and the existing SSH peripheral integration; see [Peripheral sharing](PERIPHERALS.md).
 
 ![Settings application in demonstration mode](settings-screenshot.png)
 

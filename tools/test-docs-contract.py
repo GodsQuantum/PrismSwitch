@@ -36,11 +36,14 @@ class PublicationContract(unittest.TestCase):
             self.assertEqual(svg.attrib["viewBox"], "0 0 1200 400")
             for key in "MEU":
                 self.assertIn(f"Ctrl + Alt + {key}", "".join(svg.itertext()))
-            data = shot.read_bytes()
-            self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
-            self.assertEqual(struct.unpack(">II", data[16:24]), (960, 850))
-            images.add(hashlib.sha256(data).hexdigest())
-        self.assertEqual(len(images), 3)
+            peripheral = ROOT / f"docs/peripherals-screenshot{suffix}.png"
+            self.assertIn(peripheral.name, readme.read_text())
+            for capture in (shot, peripheral):
+                data = capture.read_bytes()
+                self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
+                self.assertEqual(struct.unpack(">II", data[16:24]), (960, 850))
+                images.add(hashlib.sha256(data).hexdigest())
+        self.assertEqual(len(images), 6)
     def test_local_readme_links_resolve(self):
         for path in (*READMES, ROOT / "docs/PLATFORMS.md", ROOT / "docs/INSTANT_MONITOR.md"):
             for pair in re.findall(r'\]\(([^ )]+)\)|(?:src|href)="([^"]+)"', path.read_text()):

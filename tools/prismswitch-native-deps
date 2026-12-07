@@ -1,0 +1,55 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Interactive setup of only the missing native userspace utilities.
+set -euo pipefail
+[[ $# == 3 && $1 =~ ^(host|source)$ && $2 =~ ^[01]$ && $3 =~ ^[01]$ ]] || exit 2
+role=$1 mic=$2 camera=$3
+need_mic=0 need_usb=0 need_alsa=0
+if [[ $mic == 1 ]] && ! command -v pactl >/dev/null; then need_mic=1; fi
+if [[ $camera == 1 ]] && ! usbip version >/dev/null 2>&1; then need_usb=1; fi
+if [[ $role == host ]]; then
+    if [[ $camera == 1 ]] && ! command -v usbipd >/dev/null; then need_usb=1; fi
+    if [[ $(cat /sys/class/dmi/id/product_name 2>/dev/null || :) == iMac11,1 ]]; then
+        if ! command -v alsaloop >/dev/null || ! command -v amixer >/dev/null; then need_alsa=1; fi
+    fi
+fi
+if [[ $need_mic == 0 && $need_usb == 0 && $need_alsa == 0 ]]; then exit 0; fi
+[[ -t 0 ]] || { echo 'Native dependency installation requires a terminal.' >&2; exit 1; }
+# Read the distribution ID, not arbitrary package commands from the peer.
+id=$(awk -F= '$1=="ID"{gsub(/"/,"",$2);print $2;exit}' /etc/os-release)
+packages=()
+case $id in
+    arch|cachyos|manjaro|endeavouros)
+        manager=(pacman -S --needed)
+        [[ $need_mic == 0 ]] || packages+=(libpulse)
+        [[ $need_usb == 0 ]] || packages+=(usbip)
+        ;;
+    debian)
+        manager=(apt-get install)
+        [[ $need_mic == 0 ]] || packages+=(pulseaudio-utils)
+        [[ $need_usb == 0 ]] || packages+=(usbip)
+        ;;
+    ubuntu|linuxmint|pop)
+        manager=(apt-get install)
+        [[ $need_mic == 0 ]] || packages+=(pulseaudio-utils)
+        if [[ $need_usb == 1 ]]; then
+            kernel=$(uname -r)
+            [[ $kernel =~ ^[a-zA-Z0-9._+-]+$ ]] || exit 1
+            packages+=(linux-tools-common "linux-tools-$kernel")
+        fi
+        ;;
+    fedora)
+        manager=(dnf install)
+        [[ $need_mic == 0 ]] || packages+=(pulseaudio-utils)
+        [[ $need_usb == 0 ]] || packages+=(usbip)
+        ;;
+    *)
+        echo 'Install the missing ALSA/PulseAudio/USB-IP utilities using your distribution. No automatic package change on an unknown distribution.' >&2
+        exit 1
+        ;;
+esac
+[[ $need_alsa == 0 ]] || packages+=(alsa-utils)
+echo "Install only these missing native utilities on $role: ${packages[*]}"
+read -r -p 'Continue? [y/N] ' choice
+[[ $choice =~ ^[yY]$ ]] || exit 1
+sudo "${manager[@]}" "${packages[@]}"
