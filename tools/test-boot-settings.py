@@ -3,6 +3,7 @@ import importlib.util
 from pathlib import Path
 import unittest
 import tempfile
+import fcntl
 from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location("settings", Path(__file__).with_name("prismswitch-boot-settings.py"))
@@ -44,6 +45,26 @@ class BootSettings(unittest.TestCase):
                      self.menu.replace("default_entry: " + m.limine.MONITOR, "default_entry: other")):
             with self.assertRaises(ValueError):
                 m.qualified_menu(text, Path("/boot"), verify=identity)
+    def test_large_snapshot_menu_verifies_only_matching_kernel(self):
+        snapshots = "".join(
+            f"/Snapshot {i}\nprotocol: linux\nmodule_path: boot():/initrd\n"
+            f"path: boot():/kernel\ncmdline: quiet root=UUID=fixture rootflags=subvol=/snapshot{i}\n"
+            for i in range(600))
+        text = m.limine.transform(BASE + snapshots, Path("/boot"), normal="Example/linux",
+                                  mode="enable", verify=identity)
+        self.assertGreater(len(text.encode()), 65536)
+        with patch.object(m, "safe_read", return_value=text) as read:
+            self.assertEqual(m.read_menu(), text)
+            read.assert_called_once_with(m.MENU, m.MENU_LIMIT)
+        calls = []
+        def verify(path, value):
+            calls.append(value)
+            return identity(path, value)
+        self.assertEqual(m.qualified_menu(text, Path("/boot"), verify=verify), ("Example/linux", True))
+        self.assertEqual(calls, ["boot():/kernel", "boot():/initrd"])
+        self.assertEqual(m.select_default(text, "Example/linux").replace(
+            "default_entry: Example/linux", "default_entry: " + m.limine.MONITOR, 1), text)
+
     def test_request_schema(self):
         valid = '{"revision":"' + "a"*64 + '","power":true,"ram":true}'
         self.assertTrue(m.request(valid)["ram"])
@@ -56,7 +77,8 @@ class BootSettings(unittest.TestCase):
             with self.assertRaises(ValueError):
                 m.parse_plan(f"RAM_IMAGE={p}\nRAM_SHA256={'a'*64}")
     def test_stale_revision_does_not_mutate(self):
-        with patch.object(m, "snapshot", return_value=(
+        from contextlib import nullcontext
+        with patch.object(m, "boot_locked", nullcontext), patch.object(m, "snapshot", return_value=(
             {"revision": "new", "ram_available": True}, self.menu, "Example/linux", (True, True, True))):
             with patch.object(m, "atomic") as write:
                 with self.assertRaises(ValueError):
@@ -74,7 +96,8 @@ class BootSettings(unittest.TestCase):
             after = ({"revision": "new", "power": True, "ram": False,
                       "ram_available": True}, self.menu, "Example/linux", (True, False, False))
             with patch.object(m, "MENU", menu), patch.object(m, "BACKUP", base / "rollback"), \
-                 patch.object(m, "EFI", base / "efi"), patch.object(m, "safe_read", lambda p: p.read_text()), \
+                 patch.object(m, "EFI", base / "efi"), patch.object(m, "read_menu", menu.read_text), \
+                 patch.object(m, "BOOT_LOCK", base / "boot.lock"), patch.object(m, "guarded_installed"), \
                  patch.object(m, "snapshot", side_effect=[before, after]), \
                  patch.object(m, "change_next") as service, patch.object(m.os, "getuid", return_value=0):
                 # The fixture directory belongs to the test user. Exercise the
@@ -89,6 +112,10 @@ class BootSettings(unittest.TestCase):
                         from types import SimpleNamespace
                         return SimpleNamespace(st_uid=0, st_mode=result.st_mode)
                     return result
+                def assert_unlocked(*_):
+                    with open(base / "boot.lock", "ab") as lock:
+                        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                service.side_effect = assert_unlocked
                 with patch.object(Path, "stat", owned):
                     with self.assertRaisesRegex(ValueError, "readback mismatch"):
                         m.apply({"revision": "old", "power": False, "ram": False})

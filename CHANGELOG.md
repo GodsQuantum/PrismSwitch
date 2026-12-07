@@ -2,6 +2,8 @@
 
 ## Unreleased — Instant Monitor, Ultra Eco RAM and graphical settings
 
+- Real installation audit: keep the runtime directory private while allowing graphical edits, support large snapshot-generated Limine menus, preserve harmless formatting in verified RAM entries, and avoid locking the shutdown hook during startup preference changes.
+- CI produces matching prebuilt installer artifacts; checkout/build receipt validation prevents mixed-version installation.
 - Optional native monitor startup and one-shot RAM handoff, with verified boot selection and bounded recovery.
 - Optional keyboard shortcut for the desktop's own restart confirmation; individual M/E/U and custom profile bindings can be edited or disabled.
 - Local graphical settings (English, French, Simplified Chinese), strict privileged settings IPC, and checked Limine startup preferences.

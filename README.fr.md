@@ -39,6 +39,8 @@ sudo prismswitch configure
 
 La compilation s'effectue sans privilèges et produit un binaire natif et un reçu SHA-256. Pour un build existant : sudo ./install.sh --prebuilt. L'installation ne bascule pas l'écran, n'installe pas de paquets et préserve la configuration existante. En présence d'autres fichiers keyd, utilisez configure --no-hotkeys et fusionnez manuellement les raccourcis générés par prismswitch keyd-config.
 
+Pour éviter d'installer Rust sur l'iMac, télécharger l'artefact **prismswitch-linux-x86_64** d'un [test Linux réussi](https://github.com/GodsQuantum/PrismSwitch/actions) correspondant au même commit, extraire ses quatre fichiers dans `target/release/` de ce clone et utiliser `sudo ./install.sh --prebuilt`. La compilation utilise Ubuntu 24.04 ; une glibc x86-64 compatible est requise. L'installateur vérifie le reçu de compilation et les sommes SHA-256.
+
 ## Réglages graphiques
 
 Ouvrir **Réglages PrismSwitch** dans le menu des applications, ou lancer `prismswitch-settings` sans sudo. L'interface facultative nécessite Python 3 avec Tkinter (`python3-tk` sous Debian/Ubuntu, `python3-tkinter` sous Fedora, `tk` sous Arch), pkexec et un agent d'autorisation graphique. Les réglages privilégiés nécessitent une authentification administrateur. Keyd est nécessaire pour les raccourcis globaux.

@@ -16,8 +16,24 @@ fi
 for tool in install sha256sum systemctl loginctl runuser timeout; do
     command -v "$tool" >/dev/null || { echo "Missing dependency: $tool" >&2; exit 1; }
 done
+[ ! -e /etc/initrd-release ] || { echo "Return to the installed Linux system before installing PrismSwitch." >&2; exit 1; }
 [ ! -e /run/prismswitch/eco.json ] && [ ! -e /run/prismswitch/instant-owned.json ] || { echo "Restore active PrismSwitch profile first." >&2; exit 1; }
 (cd target/release && sha256sum -c SHA256SUMS)
+if [ -e .git ] && command -v git >/dev/null; then
+    ref=$(git -c safe.directory="$PWD" rev-parse HEAD)
+    if ! grep -Fxq "git=$ref" target/release/BUILDINFO &&
+       ! { grep -Fxq "git=$ref-dirty" target/release/BUILDINFO &&
+           [ -n "$(git -c safe.directory="$PWD" status --porcelain)" ]; }; then
+        echo "Prebuilt files do not match this checkout. Use the matching commit or rebuild." >&2
+        exit 1
+    fi
+fi
+# ZIP-distributed CI artifacts do not necessarily preserve execute bits.
+# Do this only after verifying the checksums and checkout identity.
+for f in target/release/prismswitch target/release/SmcDumpKey; do
+    [ -f "$f" ] && [ ! -L "$f" ] || { echo "Invalid build output: $f" >&2; exit 1; }
+    [ -x "$f" ] || chmod u+x "$f"
+done
 target/release/prismswitch validate
 # Install only built outputs and the default configuration. No switching,
 # package manager, keyboard configuration or user services are changed.

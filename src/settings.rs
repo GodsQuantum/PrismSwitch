@@ -39,6 +39,36 @@ fn updated(mut c: Config, edit: Edit) -> Result<Config> {
     Ok(c)
 }
 
+// The private runtime directory is intentionally root-only. A regular
+// desktop user may be unable to distinguish an absent journal from an
+// existing one. Report uncertainty, and recheck under the root lock.
+fn idle_from_states(states: impl IntoIterator<Item = io::Result<fs::Metadata>>) -> Option<bool> {
+    let mut unknown = false;
+    for state in states {
+        match state {
+            Ok(_) => return Some(false),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+            Err(_) => unknown = true,
+        }
+    }
+    if unknown {
+        None
+    } else {
+        Some(true)
+    }
+}
+
+pub fn editable() -> Option<bool> {
+    idle_from_states(
+        [
+            "/run/prismswitch/instant-owned.json",
+            "/run/prismswitch/eco.json",
+            "/etc/initrd-release",
+        ]
+        .map(fs::symlink_metadata),
+    )
+}
+
 pub fn read(path: &Path) -> Result<()> {
     let c = config::load(path)?;
     println!(
@@ -46,8 +76,7 @@ pub fn read(path: &Path) -> Result<()> {
         serde_json::json!({
             "shortcuts": c.shortcuts,
             "profiles": c.profiles.keys().collect::<Vec<_>>(),
-            "editable": !instant_boot::owned() && !Path::new("/run/prismswitch/eco.json").exists()
-                && !Path::new("/etc/initrd-release").exists(),
+            "editable": editable(),
             "keyd": os::active("keyd", &["--version"]),
         })
     );
@@ -84,6 +113,15 @@ fn persist(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn inaccessible_runtime_is_unknown_not_locked() {
+        let missing = || Err(io::Error::from(io::ErrorKind::NotFound));
+        let denied = || Err(io::Error::from(io::ErrorKind::PermissionDenied));
+        assert_eq!(idle_from_states([missing(), missing()]), Some(true));
+        assert_eq!(idle_from_states([denied(), missing()]), None);
+        let known = fs::symlink_metadata(std::env::temp_dir()).unwrap();
+        assert_eq!(idle_from_states([denied(), Ok(known)]), Some(false));
+    }
     #[test]
     fn preserves_non_shortcut_settings_and_allows_none() {
         let c = Config {

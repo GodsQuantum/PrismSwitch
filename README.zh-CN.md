@@ -39,6 +39,8 @@ sudo prismswitch configure
 
 构建过程使用普通用户权限，生成原生二进制文件和 SHA-256 校验记录。已有构建可使用 sudo ./install.sh --prebuilt。安装程序不会自动切换屏幕、安装系统软件包或覆盖现有配置。如果已有其他 keyd 配置，请使用 configure --no-hotkeys，并手动合并 prismswitch keyd-config 输出的绑定。
 
+无需在 iMac 上安装 Rust：从同一提交的成功 [Linux 检查](https://github.com/GodsQuantum/PrismSwitch/actions) 下载 **prismswitch-linux-x86_64** 构建产物，将四个文件解压到该仓库的 `target/release/`，再运行 `sudo ./install.sh --prebuilt`。构建使用 Ubuntu 24.04，需要兼容的 x86-64 glibc。安装程序验证构建记录和 SHA-256 校验值。
+
 ## 图形设置
 
 从应用程序菜单打开 **PrismSwitch 设置**，或以普通用户身份运行 `prismswitch-settings`。可选图形界面需要 Python 3 和 Tkinter（Debian/Ubuntu：`python3-tk`，Fedora：`python3-tkinter`，Arch：`tk`）、pkexec 以及桌面授权代理。仅在读取或应用特权设置时请求管理员授权。全局快捷键需要 keyd。

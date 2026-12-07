@@ -70,6 +70,12 @@ def transform(text, boot, image, digest, verify=limine.verified_image, auto=Fals
         _, a, b, e = hits[0]
         if MARK not in text[b:e] or "prismswitch.ram=1" not in text[b:e]:
             raise ValueError("unmanaged RAM entry")
+        # Native menu generators can insert whitespace around entries.
+        # Keep their bytes when every nonblank record is exactly the
+        # verified generated record. Unexpected directives still differ.
+        if [line.strip() for line in text[a:e].splitlines() if line.strip()] == [
+                line.strip() for line in block.splitlines() if line.strip()]:
+            return text
         return text[:a] + block.lstrip("\n") + text[e:]
     return text.rstrip("\n") + "\n" + block
 

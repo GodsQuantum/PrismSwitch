@@ -6,6 +6,7 @@ Root-only, narrow JSON IPC. The graphical client remains unprivileged.
 Normal Linux and explicit recovery entries are preserved.
 """
 import argparse
+from contextlib import contextmanager
 import fcntl
 import hashlib
 import importlib.util
@@ -31,18 +32,36 @@ MENU = Path("/boot/limine.conf")
 PLAN = Path("/etc/prismswitch/ram-next.conf")
 BACKUP = Path("/var/lib/prismswitch/rollback")
 EFI = Path("/sys/firmware/efi/efivars")
+BOOT_LOCK = Path("/run/lock/boot-partition.lock")
+MENU_LIMIT = 4 * 1024 * 1024
 
 
 def safe_read(path, limit=65536):
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
     with os.fdopen(fd, "rb") as f:
         st = os.fstat(f.fileno())
-        if not stat.S_ISREG(st.st_mode) or st.st_uid or st.st_mode & 0o022 or st.st_size > limit:
+        if not stat.S_ISREG(st.st_mode) or st.st_uid or st.st_mode & 0o022:
             raise ValueError("unqualified installed settings file")
+        if st.st_size > limit:
+            raise ValueError(f"{path.name} exceeds its {limit}-byte limit")
         data = f.read(limit + 1)
         if len(data) > limit:
             raise ValueError("oversized settings file")
         return data.decode("utf-8")
+
+
+def read_menu():
+    # Snapshot-aware boot managers can legitimately create large menus.
+    # Keep a bounded, root-owned read; small JSON requests keep 64 KiB.
+    return safe_read(MENU, MENU_LIMIT)
+
+
+@contextmanager
+def boot_locked():
+    with open(BOOT_LOCK, "ab",
+              opener=lambda p, f: os.open(p, f | os.O_NOFOLLOW, 0o600)) as boot:
+        fcntl.flock(boot, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
 
 
 def command(*args):
@@ -69,6 +88,10 @@ def qualified_menu(text, boot, verify=limine.verified_image):
     monitor = monitor_body(text)
     if monitor[0] != "linux":
         raise ValueError("unqualified monitor protocol")
+    defaults = list(limine.DEFAULT.finditer(text))
+    if len(defaults) != 1:
+        raise ValueError("ambiguous default entry")
+    default = defaults[0].group(1).strip()
     hits = []
     for name, _, b, e in limine.entries(text):
         if name in (limine.MONITOR, limine.OLD, limine.RAM_TRIAL):
@@ -78,6 +101,10 @@ def qualified_menu(text, boot, verify=limine.verified_image):
                 or limine.fields(block, "module_path") != monitor[2]):
             continue
         try:
+            # Snapshot entries commonly share kernel and initrd paths.
+            # Compare the native arguments before hashing large images.
+            if default not in (name, limine.MONITOR) or limine.monitor_cmdline(block) != monitor[3]:
+                continue
             expected = limine.transform(text, boot, normal=name, verify=verify)
             if monitor_body(expected) == monitor:
                 hits.append(name)
@@ -85,7 +112,6 @@ def qualified_menu(text, boot, verify=limine.verified_image):
             continue
     if len(hits) != 1:
         raise ValueError("cannot identify the qualified native boot entry")
-    default = limine.DEFAULT.search(text).group(1).strip()
     if default not in (hits[0], limine.MONITOR):
         raise ValueError("unmanaged default entry")
     return hits[0], default == limine.MONITOR
@@ -141,7 +167,7 @@ def guarded_installed():
 
 def snapshot():
     guarded_installed()
-    text = safe_read(MENU)
+    text = read_menu()
     normal, power = qualified_menu(text, MENU.parent)
     if not json.loads(safe_read(Path("/etc/prismswitch/instant.json"))).get("enabled", False):
         raise ValueError("Instant Monitor is disabled in its qualified configuration")
@@ -200,42 +226,86 @@ def change_next(present, enabled, active):
         raise ValueError("RAM next-boot service readback mismatch")
 
 
-def apply(edit):
-    info, old, normal, state = snapshot()
-    if info["revision"] != edit["revision"]:
-        raise ValueError("boot settings changed; reload them")
-    if edit["ram"] and not info["ram_available"]:
-        raise ValueError("RAM image is not qualified for this kernel")
-    if info["power"] == edit["power"] and state[1:] == (edit["ram"], edit["ram"]):
-        return info
+def no_pending_boot():
     if list(EFI.glob("LoaderEntryOneShot-*")):
         raise ValueError("a one-shot boot selection is pending; preserve it")
-    new = select_default(old, limine.MONITOR if edit["power"] else normal)
-    if safe_read(MENU) != old:
-        raise ValueError("boot configuration changed concurrently")
-    # Keep manual monitor/recovery entries intact. No change to logind,
-    # native kernel arguments, or currently running Power handler.
-    backup = BACKUP
-    backup.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if backup.is_symlink() or backup.stat().st_uid or backup.stat().st_mode & 0o022:
-        raise ValueError("unsafe rollback directory")
-    folder = Path(tempfile.mkdtemp(prefix="boot-settings-", dir=backup))
-    atomic(folder / "limine.conf", old)
-    atomic(folder / "ram-next.json", json.dumps(state))
+
+
+def apply(edit):
+    # The outer PrismSwitch lock serializes settings clients. The native
+    # shutdown unit takes boot-partition.lock itself during ExecStop.
+    # Never wait for systemctl start/stop while holding that lock.
+    with boot_locked():
+        info, old, normal, state = snapshot()
+        if info["revision"] != edit["revision"]:
+            raise ValueError("boot settings changed; reload them")
+        if edit["ram"] and not info["ram_available"]:
+            raise ValueError("RAM image is not qualified for this kernel")
+        if info["power"] == edit["power"] and state[1:] == (edit["ram"], edit["ram"]):
+            return info
+        no_pending_boot()
+        new = select_default(old, limine.MONITOR if edit["power"] else normal)
+        backup = BACKUP
+        backup.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if backup.is_symlink() or backup.stat().st_uid or backup.stat().st_mode & 0o022:
+            raise ValueError("unsafe rollback directory")
+        folder = Path(tempfile.mkdtemp(prefix="boot-settings-", dir=backup))
+        atomic(folder / "limine.conf", old)
+        atomic(folder / "ram-next.json", json.dumps(state))
+
+    service_attempted = False
+    write_attempted = False
     try:
-        # Disable automatic RAM first before making native Linux default.
+        # Disable the RAM hook before changing the fallback default.
         if not edit["ram"] and state[1:] != (False, False):
+            service_attempted = True
             change_next(state[0], False, False)
-        atomic(MENU, new)
+        with boot_locked():
+            guarded_installed()
+            no_pending_boot()
+            if read_menu() != old:
+                raise ValueError("boot configuration changed concurrently")
+            if new != old:
+                write_attempted = True
+                atomic(MENU, new)
         if edit["ram"] and state[1:] != (True, True):
+            service_attempted = True
             change_next(state[0], True, True)
-        after, _, _, _ = snapshot()
-        if (after["power"], after["ram"]) != (edit["power"], edit["ram"]):
-            raise ValueError("boot settings readback mismatch")
+        with boot_locked():
+            after, actual, _, after_state = snapshot()
+            if (actual != new or (after["power"], after["ram"]) != (edit["power"], edit["ram"])
+                    or after_state[1:] != (edit["ram"], edit["ram"])):
+                raise ValueError("boot settings readback mismatch")
         return after
-    except Exception:
-        atomic(MENU, old)
-        change_next(*state)
+    except Exception as error:
+        # Do not overwrite another boot-manager update. Restore only our
+        # own exact preimage, and never reactivate a stale RAM hook.
+        restored = False
+        failures = []
+        try:
+            with boot_locked():
+                guarded_installed()
+                no_pending_boot()
+                current = read_menu()
+                if write_attempted and current == new:
+                    atomic(MENU, old)
+                    current = read_menu()
+                if current != old:
+                    raise ValueError("boot menu changed externally; preserved concurrent update")
+                restored = True
+        except Exception as rollback_error:
+            failures.append(str(rollback_error))
+        if service_attempted:
+            try:
+                if restored:
+                    change_next(*state)
+                else:
+                    # Fail safe without arming RAM against another menu.
+                    change_next(state[0], False, False)
+            except Exception as rollback_error:
+                failures.append(str(rollback_error))
+        if failures:
+            raise ValueError(f"{error}; rollback incomplete: {'; '.join(failures)}; backup {folder}") from error
         raise
 
 
@@ -248,15 +318,14 @@ def main():
     try:
         with open("/run/lock/prismswitch.lock", "ab", opener=lambda p, f: os.open(p, f | os.O_NOFOLLOW, 0o600)) as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            with open("/run/lock/boot-partition.lock", "ab", opener=lambda p, f: os.open(p, f | os.O_NOFOLLOW, 0o600)) as boot:
-                fcntl.flock(boot, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                if args.operation == "read":
+            if args.operation == "read":
+                with boot_locked():
                     result = snapshot()[0]
-                else:
-                    raw = sys.stdin.buffer.read(65537)
-                    if len(raw) > 65536:
-                        raise ValueError("oversized request")
-                    result = apply(request(raw))
+            else:
+                raw = sys.stdin.buffer.read(65537)
+                if len(raw) > 65536:
+                    raise ValueError("oversized request")
+                result = apply(request(raw))
         print(json.dumps(result))
     except (ValueError, OSError, subprocess.SubprocessError) as e:
         if args.operation == "read":

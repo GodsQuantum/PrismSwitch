@@ -72,7 +72,12 @@ class Trial(unittest.TestCase):
         t = m.transform(base, self.boot, self.image, self.digest, auto=True)
         cfg.write_text(t)
         self.assertEqual(t, m.check_next(cfg, self.image, self.digest))
-        cfg.write_text(t.replace("prismswitch.ram_auto=1", "prismswitch.ram_auto=0"))
+        # Snapshot-aware menu writers insert a blank line after an entry.
+        # The exact verified boot arguments remain unchanged.
+        formatted = t + "\n"
+        cfg.write_text(formatted)
+        self.assertEqual(formatted, m.check_next(cfg, self.image, self.digest))
+        cfg.write_text(formatted.replace("prismswitch.ram_auto=1", "prismswitch.ram_auto=0"))
         with self.assertRaises(ValueError):
             m.check_next(cfg, self.image, self.digest)
         cfg.write_text(t)

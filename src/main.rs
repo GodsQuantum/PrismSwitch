@@ -192,8 +192,7 @@ fn run() -> Result<()> {
         ["settings-apply-shortcuts"] => {
             root_required()?;
             let _lock = lock(Path::new(LOCK))?;
-            ensure!(!instant_boot::owned() && !Path::new(STATE).exists()
-                && !Path::new("/etc/initrd-release").exists(),
+            ensure!(settings::editable() == Some(true),
                 "return to the installed desktop and restore the active profile before editing shortcuts");
             return settings::apply(Path::new(CONFIG), install_hotkeys);
         }

@@ -4,7 +4,8 @@ permissions:
   contents: read
 jobs:
   checks:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Stable Rust
@@ -16,7 +17,7 @@ jobs:
         run: |
           cargo fmt --check
           cargo check --locked
-          cargo clippy --locked --all-targets
+          cargo clippy --locked --all-targets -- -D warnings
       - name: Rust unit and rollback tests
         run: cargo test --locked
       - name: Shell scripts
@@ -32,3 +33,14 @@ jobs:
           target/release/prismswitch --version
           target/release/prismswitch validate
           target/release/prismswitch keyd-config
+
+      - name: Portable prebuilt installer files
+        uses: actions/upload-artifact@v4
+        with:
+          name: prismswitch-linux-x86_64
+          path: |
+            target/release/prismswitch
+            target/release/SmcDumpKey
+            target/release/BUILDINFO
+            target/release/SHA256SUMS
+          if-no-files-found: error

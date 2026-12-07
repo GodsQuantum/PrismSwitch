@@ -73,6 +73,16 @@ def verified_image(boot, value):
     return value
 
 
+def monitor_cmdline(source):
+    args = field(source, "cmdline").split()
+    if len([v for v in args if v.startswith("root=")]) != 1:
+        raise ValueError("missing or ambiguous native root")
+    if any(v.startswith(("systemd.unit=", "rd.systemd.unit=", "prismswitch.", "plymouth.enable=")) for v in args):
+        raise ValueError("normal boot contains a conflicting override")
+    cmdline = re.sub(r"(?<!\S)splash(?!\S)", "", field(source, "cmdline")).strip()
+    return cmdline + " plymouth.enable=0 systemd.unit=prismswitch-instant.target prismswitch.instant=1"
+
+
 def transform(text, boot, normal=NORMAL, mode="refresh", verify=verified_image):
     table = entries(text)
     _, _, body, end = unique_entry(table, normal)
@@ -85,14 +95,7 @@ def transform(text, boot, normal=NORMAL, mode="refresh", verify=verified_image):
         raise ValueError("no initramfs")
     # Keep the native root arguments byte-for-byte; never re-quote a
     # bootloader command line with shell quoting semantics.
-    args = field(source, "cmdline").split()
-    if len([v for v in args if v.startswith("root=")]) != 1:
-        raise ValueError("missing or ambiguous native root")
-    if any(v.startswith(("systemd.unit=", "rd.systemd.unit=", "prismswitch.", "plymouth.enable=")) for v in args):
-        raise ValueError("normal boot contains a conflicting override")
-    cmdline = field(source, "cmdline")
-    cmdline = re.sub(r"(?<!\S)splash(?!\S)", "", cmdline).strip()
-    cmdline += " plymouth.enable=0 systemd.unit=prismswitch-instant.target prismswitch.instant=1"
+    cmdline = monitor_cmdline(source)
     if re.findall(r"(?m)^remember_last_entry:[ \t]*([^\n]+)$", text) != ["no"]:
         raise ValueError("remember_last_entry must be explicitly disabled")
     d = list(DEFAULT.finditer(text))

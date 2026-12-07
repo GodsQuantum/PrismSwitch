@@ -48,6 +48,8 @@ sudo prismswitch configure
 
 The unprivileged build creates a native binary and checksummed build receipt; only installation is elevated. For an existing build use sudo ./install.sh --prebuilt. The installer does not switch the display, install packages or change an existing configuration. Existing keyd configurations are never overwritten: use the wizard with --no-hotkeys and merge the output of prismswitch keyd-config into your own configuration. The keys must be received by the **iMac's** keyboard, not the external source computer.
 
+To avoid installing a Rust toolchain on the iMac, download the **prismswitch-linux-x86_64** artifact from a successful [Linux checks run](https://github.com/GodsQuantum/PrismSwitch/actions) for the same commit, extract its four files into `target/release/` in that checkout, then use `sudo ./install.sh --prebuilt`. The build is made on Ubuntu 24.04; a compatible x86-64 glibc runtime is required. The installer checks the build receipt and SHA-256 files.
+
 ## Graphical settings
 
 Open **PrismSwitch Settings** from your application menu, or run `prismswitch-settings` as your normal user. The optional GUI needs Python 3 with Tkinter (for example `python3-tk` on Debian/Ubuntu, `python3-tkinter` on Fedora, or `tk` on Arch), pkexec and a desktop authorization agent. Administrator authentication is requested only for applying or reading privileged settings. Keyd is needed for system-wide keyboard bindings.

@@ -34,6 +34,7 @@ TEXT = {
         "loading": "Loading settings…", "saved": "Settings saved.", "busy": "Waiting for authorization or validation…",
         "no_keyd": "Install keyd to apply enabled keyboard bindings.",
         "not_editable": "Return to the installed desktop and restore the active profile to edit settings.",
+        "check_on_apply": "Administrator authorization will check that no power profile is active.",
         "unavailable": "This startup backend is not configured or qualified.",
         "error": "Settings not applied", "no_agent": "Install pkexec and a desktop authorization agent.",
         "profile_desc": "Toggle the named live power profile",
@@ -57,6 +58,7 @@ TEXT = {
         "loading": "Chargement…", "saved": "Réglages enregistrés.", "busy": "Autorisation ou validation en cours…",
         "no_keyd": "Installer keyd pour appliquer les raccourcis actifs.",
         "not_editable": "Revenir au bureau installé et restaurer le profil actif pour modifier les réglages.",
+        "check_on_apply": "L’autorisation administrateur vérifiera qu’aucun profil énergétique n’est actif.",
         "unavailable": "Ce mode de démarrage n’est pas configuré ou qualifié.",
         "error": "Réglages non appliqués", "no_agent": "Installer pkexec et un agent d’autorisation graphique.",
         "profile_desc": "Basculer le profil énergétique nommé",
@@ -80,6 +82,7 @@ TEXT = {
         "loading": "正在加载…", "saved": "已保存设置。", "busy": "等待授权或验证…",
         "no_keyd": "请安装 keyd 以应用已启用的快捷键。",
         "not_editable": "请先返回已安装的桌面并恢复当前节能配置。",
+        "check_on_apply": "管理员授权时将检查是否存在正在运行的节能配置。",
         "unavailable": "此启动后端尚未配置或验证。",
         "error": "未应用设置", "no_agent": "请安装 pkexec 和桌面授权代理。",
         "profile_desc": "切换指定的实时节能配置",
@@ -244,7 +247,7 @@ class App:
         self.root.after(70, finish)
 
     def update_states(self):
-        editable = self.original.get("editable", False) and not self.busy
+        editable = self.original.get("editable", False) is not False and not self.busy
         for enabled, _, check, entry in self.bindings.values():
             check.configure(state="normal" if editable else "disabled")
             entry.configure(state="normal" if editable and enabled.get() else "disabled")
@@ -316,8 +319,9 @@ class App:
             self.bindings[action] = (on, chord, check, entry)
         self.update_states()
         self.status.set(self.t["demo"] if self.demo else
-                        self.t["not_editable"] if not value["editable"] else
-                        self.t["no_keyd"] if not value["keyd"] else self.t["ready"])
+                        self.t["not_editable"] if value["editable"] is False else
+                        self.t["no_keyd"] if not value["keyd"] else
+                        self.t["check_on_apply"] if value["editable"] is None else self.t["ready"])
 
     def shortcut_request(self):
         return {"expected": self.original["shortcuts"],
