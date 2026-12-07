@@ -1,3 +1,5 @@
+> Historical upstream documentation. Its commands refer to the original floe/smc_util checkout, not the current PrismSwitch layout. The preserved legacy tools live in `tools/legacy/` and the C helper in `src/smc/`. Use the current project's installer for supported hardware; the historical scripts do not provide the current fan, locking or recovery safeguards.
+
 # smc_util
 Apple System Management Control (SMC) utility
 

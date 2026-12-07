@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 //! Request the desktop's own reboot confirmation, never reboot as root.
-//! Only enabled explicitly by an administrator with a qualified RAM entry.
+//! The default binding is usable only with a qualified RAM entry.
 use crate::{config::Config, hardware, instant_boot, os};
 use anyhow::{bail, ensure, Context, Result};
 use std::{collections::BTreeMap, path::Path};
@@ -130,7 +130,7 @@ fn prompt(kde: bool, gnome: bool) -> Result<Prompt> {
 pub fn request(config: &Path) -> Result<()> {
     ensure!(
         os::root(),
-        "run sudo prismswitch ultra-eco or use the opt-in physical shortcut"
+        "run sudo prismswitch ultra-eco or use the configured physical shortcut"
     );
     ensure!(
         !Path::new("/etc/initrd-release").exists() && !instant_boot::owned(),

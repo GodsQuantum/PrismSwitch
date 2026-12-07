@@ -1,13 +1,13 @@
-<p align="center"><img src="branding/banner.svg" width="100%" alt="PrismSwitch"></p>
+<p align="center"><img src="../assets/branding/banner.svg" width="100%" alt="PrismSwitch"></p>
 
 <h1 align="center">PrismSwitch</h1>
 <p align="center"><strong>Deux entrées. Un écran.</strong><br>Redonnez une seconde vie à un iMac compatible comme moniteur DisplayPort sous Linux.</p>
-<p align="center"><a href="README.md">English</a> · <a href="README.fr.md">Français</a> · <a href="README.zh-CN.md">简体中文</a></p>
+<p align="center"><a href="../README.md">English</a> · <a href="README.fr.md">Français</a> · <a href="README.zh-CN.md">简体中文</a></p>
 
 ## Fonctionnalités
 
 - Basculement matériel entre la carte graphique interne et une source Mini DisplayPort externe, sans streaming.
-- Raccourcis personnalisables, même sur l'écran de connexion grâce à keyd.
+- Raccourcis personnalisables grâce à keyd ; M/E utilisables à l’écran de connexion, U nécessite un bureau local déverrouillé.
 - Profils d'économie réversibles : plafond CPU, turbo, pause de services utilisateur choisis, extinction DPMS interne optionnelle.
 - Réglages graphiques et assistant en terminal, récupération SSH, accès SMC sérialisés et restauration des paramètres.
 - Contrôleur Rust natif et petit helper C SMC amont. Python/Tk est facultatif pour l’interface ; les outils de démarrage utilisent Python 3.
@@ -24,7 +24,7 @@
 
 Linux x86-64, systemd, applesmc et son ABI d'indexation SMC, Rust 1.85+ (compilation uniquement), GCC et une source DisplayPort native compatible. DPMS : KDE Wayland avec kscreen-doctor ou X11 avec xset. Gardez un accès SSH pour la récupération. La forme Mini DisplayPort du connecteur ne garantit pas la compatibilité.
 
-**Version de développement 0.5.0 :** le routage matériel et le démarrage/retour RAM v10 ont été qualifiés sur un iMac11,1 de référence. Les tests du nouveau contrôleur et des outils Python passent sur Debian 13, Fedora 43 et Arch Linux ; cela ne certifie pas tous les démarrages natifs. L'appui physique Power et les mesures électriques restent à confirmer. Voir [Instant Monitor et la matrice de qualification](docs/INSTANT_MONITOR.md).
+**Version de développement 0.5.1 :** le routage matériel et le démarrage/retour RAM v10 ont été qualifiés sur un iMac11,1 de référence. Les tests du nouveau contrôleur et des outils Python passent sur Debian 13, Fedora 43 et Arch Linux ; cela ne certifie pas tous les démarrages natifs. L'appui physique Power et les mesures électriques restent à confirmer. Voir [Instant Monitor et la matrice de qualification](INSTANT_MONITOR.md).
 
 ## Installation
 
@@ -37,7 +37,7 @@ cd PrismSwitch
 sudo prismswitch configure
 ```
 
-La compilation s'effectue sans privilèges et produit un binaire natif et un reçu SHA-256. Pour un build existant : sudo ./install.sh --prebuilt. L'installation ne bascule pas l'écran, n'installe pas de paquets et préserve la configuration existante. En présence d'autres fichiers keyd, utilisez configure --no-hotkeys et fusionnez manuellement les raccourcis générés par prismswitch keyd-config.
+La compilation s'effectue sans privilèges et produit un binaire natif et un reçu SHA-256. Pour un build existant : sudo ./install.sh --prebuilt. L'installation ne bascule pas l'écran, n'installe pas de paquets et préserve les préférences enregistrées. Sur un iMac qualifié avec keyd déjà installé, elle active automatiquement les raccourcis enregistrés (M/E/U sur une installation neuve) et active le service au démarrage. En présence d'autres fichiers keyd, utilisez configure --no-hotkeys et fusionnez manuellement la sortie de prismswitch keyd-config.
 
 Pour éviter d'installer Rust sur l'iMac, télécharger l'artefact **prismswitch-linux-x86_64** d'un [test Linux réussi](https://github.com/GodsQuantum/PrismSwitch/actions) correspondant au même commit, extraire ses quatre fichiers dans `target/release/` de ce clone et utiliser `sudo ./install.sh --prebuilt`. La compilation utilise Ubuntu 24.04 ; une glibc x86-64 compatible est requise. L'installateur vérifie le reçu de compilation et les sommes SHA-256.
 
@@ -45,7 +45,7 @@ Pour éviter d'installer Rust sur l'iMac, télécharger l'artefact **prismswitch
 
 Ouvrir **Réglages PrismSwitch** dans le menu des applications, ou lancer `prismswitch-settings` sans sudo. L'interface facultative nécessite Python 3 avec Tkinter (`python3-tk` sous Debian/Ubuntu, `python3-tkinter` sous Fedora, `tk` sous Arch), pkexec et un agent d'autorisation graphique. Les réglages privilégiés nécessitent une authentification administrateur. Keyd est nécessaire pour les raccourcis globaux.
 
-![Réglages PrismSwitch : raccourcis et démarrage](docs/settings-screenshot.png)
+![Réglages PrismSwitch : raccourcis et démarrage](settings-screenshot.png)
 
 *Capture réelle de l'application avec une configuration de démonstration ; aucun réglage matériel n'a été changé.*
 
@@ -57,13 +57,13 @@ Modifier ou désactiver chaque raccourci, y compris les profils personnalisés. 
 |---|---|
 | Ctrl+Alt+M | Basculement normal, restauration préalable de tout profil éco. |
 | Ctrl+Alt+E | Mode externe éco ; deuxième appui : retour interne et restauration. |
-| Ctrl+Alt+U (facultatif) | Demander la confirmation native de redémarrage vers Ultra Eco RAM qualifié. |
+| Ctrl+Alt+U | Demander la confirmation native de redémarrage vers Ultra Eco RAM qualifié. |
 
-Eco conserve le système installé et les applications ouvertes. Ultra Eco RAM est un démarrage distinct, pas un profil actif plus poussé : enregistrer le travail puis redémarrer normalement. Sur un système qualifié, le hook d'arrêt propre sélectionne l'entrée RAM au prochain boot. L'action facultative `ultra-eco` est à configurer après qualification du backend RAM. Le dialogue natif Plasma/GNOME exige une session locale déverrouillée et l'écran interne. Les autres bureaux peuvent utiliser leur menu de redémarrage habituel. En Instant Monitor, le bouton Power de l'iMac demande le retour au bureau installé. Les raccourcis M/E concernent le bureau en cours, pas l'appliance RAM. Voir la [matrice de qualification](docs/INSTANT_MONITOR.md).
+Eco conserve le système installé et les applications ouvertes. Ultra Eco RAM est un démarrage distinct, pas un profil actif plus poussé : enregistrer le travail puis redémarrer normalement. Sur un système qualifié, le hook d'arrêt propre sélectionne l'entrée RAM au prochain boot. L’action U par défaut est `ultra-eco` ; elle refuse de redémarrer ou de modifier le firmware si le backend RAM n’est pas qualifié. Les trois raccourcis sont personnalisables et désactivables ; les mises à jour préservent les choix enregistrés. Le dialogue natif Plasma/GNOME exige une session locale déverrouillée et l'écran interne. Les autres bureaux peuvent utiliser leur menu de redémarrage habituel. En Instant Monitor, le bouton Power de l'iMac demande le retour au bureau installé. Les raccourcis M/E concernent le bureau en cours, pas l'appliance RAM. Voir la [matrice de qualification](INSTANT_MONITOR.md).
 
 Les touches doivent parvenir au clavier de **l'iMac**, pas à celui de la source externe. L'assistant permet d'ajouter des profils et de choisir leurs raccourcis. Le pourcentage CPU exprime la plage de fréquence d'origine : 0 = minimum, 100 = plafond initial. L'état est temporairement conservé dans /run. Seuls les services d'un utilisateur non-root explicitement sélectionnés sont arrêtés. Le sommeil complet est inhibé pendant un profil.
 
-Voir [l'exemple de configuration](config.example.json) et le [guide technique](docs/TECHNICAL.md).
+Voir [l'exemple de configuration](../assets/config.example.json) et le [guide technique](TECHNICAL.md).
 
 ## Commandes (sudo)
 
@@ -74,6 +74,7 @@ Voir [l'exemple de configuration](config.example.json) et le [guide technique](d
 | prismswitch status | Lire la demande de routage et le profil |
 | prismswitch kick | Réinitialiser la liaison par off / 3 s / on |
 | prismswitch restore | Restaurer l'énergie sans changer l'entrée |
+| prismswitch ultra-eco | Demander la confirmation native de redémarrage RAM qualifié |
 | prismswitch configure | Assistant interactif |
 | prismswitch hotkeys-install | Appliquer les raccourcis enregistrés et validés |
 | prismswitch validate | Valider la configuration |
@@ -83,20 +84,22 @@ Voir [l'exemple de configuration](config.example.json) et le [guide technique](d
 
 Installer `alsa-utils`, puis activer `"audio_passthrough": true` dans `/etc/prismswitch/config.json` ou via l'assistant. Le codec CS4206 est détecté automatiquement. Le relais ALSA natif `alsaloop` tourne dans une unité systemd transitoire non privilégiée uniquement en mode écran externe (normal ou éco). Au retour en mode interne, il est arrêté et le réglage de capture IEC958 initial est restauré. `sudo prismswitch audio-sync` réconcilie le son sans basculer l'écran ; `status` indique l'état des périphériques, pas l'audition physique.
 
-La voie testée est PCM stéréo 48 kHz. Sélectionner la sortie numérique de l'iMac côté source. Sous WirePlumber 0.5, le maintien de l'horloge PCM même sans lecture évite les parasites à l'arrêt du flux : voir la règle ciblant `Color LCD` dans le [README anglais](README.md#optional-displayport-audio-relay-imac111). Les débranchements, redémarrages de la source, autres fréquences et autres modèles nécessitent des tests séparés. Le relais est désactivé par défaut.
+La voie testée est PCM stéréo 48 kHz. Sélectionner la sortie numérique de l'iMac côté source. Sous WirePlumber 0.5, le maintien de l'horloge PCM même sans lecture évite les parasites à l'arrêt du flux : voir la règle ciblant `Color LCD` dans le [README anglais](../README.md#optional-displayport-audio-relay-imac111). Les débranchements, redémarrages de la source, autres fréquences et autres modèles nécessitent des tests séparés. Le relais est désactivé par défaut.
 
 Désinstallation : sudo ./uninstall.sh. Les paquets système, les autres réglages keyd, l'entrée actuelle et la configuration PrismSwitch sont conservés.
 
 ## Développement
 
+[Étude macOS et Windows](PLATFORMS.md) · [Changelog](../CHANGELOG.md). Les sources sont dans `src/`, les outils et tests dans `tools/`, les ressources dans `assets/` et les guides dans `docs/`. Les anciens utilitaires amont sont isolés dans `tools/legacy/`.
+
 cargo test --locked et shellcheck build.sh install.sh uninstall.sh. Les tests matériels restent distincts des tests CI.
 
-[Guide technique](docs/TECHNICAL.md) · [Kit graphique](branding/PRESSKIT.md) · [README amont](docs/UPSTREAM_README.md) · [Licences et crédits](NOTICE.md)
+[Guide technique](TECHNICAL.md) · [Kit graphique](../assets/branding/PRESSKIT.md) · [README amont](UPSTREAM_README.md) · [Licences et crédits](../NOTICE.md)
 
 Fork indépendant de floe/smc_util. Le nouveau contrôleur est GPL-2.0-only ; les fichiers d'origine conservent leurs licences respectives. Aucune affiliation Apple ni approbation de l'amont.
 
 ## Audio et périphériques (0.4.0)
 
-Sur iMac11,1, installez `alsa-utils` et `swh-plugins`, puis activez les options `audio_passthrough` et `audio_dsp` dans l’assistant. Le profil ALSA quatre canaux s’inspire du layout AppleALC 81 ; retour stéréo si indisponible. Le rendu acoustique reste à valider. Le partage volontaire de l’iSight et du microphone via SSH est documenté dans [Peripheral sharing](docs/PERIPHERALS.md). Aucun périphérique n’est exporté automatiquement.
+Sur iMac11,1, installez `alsa-utils` et `swh-plugins`, puis activez les options `audio_passthrough` et `audio_dsp` dans l’assistant. Le profil ALSA quatre canaux s’inspire du layout AppleALC 81 ; retour stéréo si indisponible. Le rendu acoustique reste à valider. Le partage volontaire de l’iSight et du microphone via SSH est documenté dans [Peripheral sharing](PERIPHERALS.md). Aucun périphérique n’est exporté automatiquement.
 
-**0.5.0 — Appairage automatique :** depuis l’iMac, `prismswitch-pair-source SOURCE_SSH_ALIAS IMAC_SSH_ALIAS` installe le client sur une machine Linux de confiance. Webcam et micro suivent le mode moniteur, sans imposer le périphérique par défaut ; `--no-camera` et `--no-mic` permettent de les désactiver. Voir [périphériques](docs/PERIPHERALS.md).
+**0.5.0 — Appairage automatique :** depuis l’iMac, `prismswitch-pair-source SOURCE_SSH_ALIAS IMAC_SSH_ALIAS` installe le client sur une machine Linux de confiance. Webcam et micro suivent le mode moniteur, sans imposer le périphérique par défaut ; `--no-camera` et `--no-mic` permettent de les désactiver. Voir [périphériques](PERIPHERALS.md).

@@ -287,7 +287,7 @@ def fixture(base, image, provisioner=None, trial_fallback=False, wifi_module=Non
                        "-A ufw6-before-input -p ipv6-icmp --icmpv6-type echo-request -m limit --limit 1/sec -j LOG\n"
                        "-A ufw6-before-input -p tcp --dport 4444 -j REJECT\n")
         put(root, "etc/ufw/" + name + "6.rules", rules6 + "COMMIT\n")
-    c=json.loads((HERE.parent/"config.example.json").read_text())
+    c=json.loads((HERE.parent/"assets/config.example.json").read_text())
     c.update(user=user, audio_passthrough=True)
     put(root, "etc/prismswitch/config.json",json.dumps(c)+"\n")
     c=json.loads((HERE/"instant.example.json").read_text());c["enabled"]=True

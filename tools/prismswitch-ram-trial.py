@@ -12,8 +12,10 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 
+sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location("limine", HERE / "prismswitch-limine-refresh.py")
 limine = importlib.util.module_from_spec(spec)

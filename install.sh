@@ -47,13 +47,13 @@ for f in target/release/prismswitch target/release/SmcDumpKey; do
     [ -x "$f" ] || chmod u+x "$f"
 done
 target/release/prismswitch validate
-# Install only built outputs and the default configuration. No switching,
-# package manager, keyboard configuration or user services are changed.
+# Install built outputs and preserve saved preferences. No display switch,
+# package-manager operation or boot enrollment is performed.
 install -D -o root -g root -m 755 target/release/SmcDumpKey /usr/local/libexec/prismswitch/SmcDumpKey.new
 mv /usr/local/libexec/prismswitch/SmcDumpKey.new /usr/local/libexec/prismswitch/SmcDumpKey
 install -D -o root -g root -m 755 target/release/prismswitch /usr/local/bin/prismswitch.new
 mv /usr/local/bin/prismswitch.new /usr/local/bin/prismswitch
-install -D -o root -g root -m 644 branding/logo-mark.svg /usr/local/share/icons/hicolor/scalable/apps/prismswitch.svg
+install -D -o root -g root -m 644 assets/branding/logo-mark.svg /usr/local/share/icons/hicolor/scalable/apps/prismswitch.svg
 # Optional desktop settings: the GUI is never run as root. The root
 # helper only manages an already qualified boot integration.
 install -D -o root -g root -m 755 tools/prismswitch-settings /usr/local/bin/prismswitch-settings
@@ -67,12 +67,13 @@ install -D -o root -g root -m 755 tools/prismswitch-pair-source /usr/local/bin/p
 for tool in prismswitch-source prismswitch-share prismswitch-dp-audio; do
     install -D -o root -g root -m 755 "tools/$tool" "/usr/local/share/prismswitch/client/$tool"
 done
-install -D -o root -g root -m 644 audio/imac11-1.conf /usr/local/share/prismswitch/alsa-imac11-1.conf
+install -D -o root -g root -m 644 assets/audio/imac11-1.conf /usr/local/share/prismswitch/alsa-imac11-1.conf
 install -D -o root -g root -m 644 target/release/BUILDINFO /usr/local/share/prismswitch/BUILDINFO
 install -D -o root -g root -m 644 target/release/SHA256SUMS /usr/local/share/prismswitch/SHA256SUMS
 if [ ! -f /etc/prismswitch/config.json ]; then
-    install -D -o root -g root -m 644 config.example.json /etc/prismswitch/config.json
+    install -D -o root -g root -m 644 assets/config.example.json /etc/prismswitch/config.json
 fi
 /usr/local/bin/prismswitch validate
+/usr/local/bin/prismswitch hotkeys-install --if-safe
 /usr/local/bin/prismswitch --version
 echo "Installed. Open PrismSwitch Settings (requires Python Tk and a desktop authorization agent), or run sudo prismswitch configure."

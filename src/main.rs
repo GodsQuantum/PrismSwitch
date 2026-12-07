@@ -25,7 +25,7 @@ const LOCK: &str = "/run/lock/prismswitch.lock";
 const KEYD: &str = "/etc/keyd/prismswitch.conf";
 
 fn usage() {
-    println!("PrismSwitch {} — Two inputs. One screen.\nUsage: prismswitch <status|on|off|toggle|kick|profile NAME|restore|configure [--no-hotkeys]|hotkeys-install|validate|keyd-config|audio-sync|watch-mode|instant-probe|instant-smc|instant-pm-plan|instant-replay|instant-input-test ACPI_ID KEY_CODE [ACPI_ID...]|instant-inhibitor-test|instant-ram-plan|instant-device-wait PATH SECONDS|instant-thermal-check|instant-ram-handoff|ultra-eco|settings-read|settings-apply-shortcuts|instant-monitor|instant-cleanup|instant-recover|instant-computer>\nUse sudo for hardware, configuration and power actions.",env!("CARGO_PKG_VERSION"));
+    println!("PrismSwitch {} — Two inputs. One screen.\nUsage: prismswitch <status|on|off|toggle|kick|profile NAME|restore|configure [--no-hotkeys]|hotkeys-install [--if-safe]|validate|keyd-config|audio-sync|watch-mode|instant-probe|instant-smc|instant-pm-plan|instant-replay|instant-input-test ACPI_ID KEY_CODE [ACPI_ID...]|instant-inhibitor-test|instant-ram-plan|instant-device-wait PATH SECONDS|instant-thermal-check|instant-ram-handoff|ultra-eco|settings-read|settings-apply-shortcuts|instant-monitor|instant-cleanup|instant-recover|instant-computer>\nUse sudo for hardware, configuration and power actions.",env!("CARGO_PKG_VERSION"));
 }
 fn root_required() -> Result<()> {
     ensure!(root(), "run this command with sudo");
@@ -67,9 +67,7 @@ fn install_hotkeys(c: &Config) -> Result<()> {
         return Ok(());
     }
     ensure!(
-        !dirs(path.parent().unwrap(), "")
-            .iter()
-            .any(|p| p.extension().is_some_and(|s| s == "conf") && p != path),
+        !foreign_keyd_config(path)?,
         "existing keyd configuration; use configure --no-hotkeys and merge keyd-config manually"
     );
     // Record activation state before the only branch that may enable a
@@ -84,6 +82,10 @@ fn install_hotkeys(c: &Config) -> Result<()> {
         "keyd must be installed as a regular unit"
     );
     let text = c.keyd()?;
+    if old.as_deref() == Some(text.as_bytes()) && was_active && enabled == "enabled" {
+        println!("Physical keyboard bindings already active");
+        return Ok(());
+    }
     let check = Path::new("/run/prismswitch/keyd-check.conf");
     atomic(check, text.as_bytes(), 0o600)?;
     let result = exec("keyd", &["check", check.to_str().unwrap()], 10);
@@ -91,7 +93,12 @@ fn install_hotkeys(c: &Config) -> Result<()> {
     result?;
     atomic(path, text.as_bytes(), 0o644)?;
     let result = if was_active {
-        exec("keyd", &["reload"], 15)
+        exec("keyd", &["reload"], 15).and_then(|_| {
+            if enabled == "disabled" {
+                exec("systemctl", &["enable", "keyd.service"], 15)?;
+            }
+            Ok(String::new())
+        })
     } else {
         exec("systemctl", &["enable", "--now", "keyd.service"], 20)
     };
@@ -113,9 +120,9 @@ fn install_hotkeys(c: &Config) -> Result<()> {
         } else {
             // Restore the exact prior service state if activation failed.
             exec("systemctl", &["stop", "keyd.service"], 20)?;
-            if enabled == "disabled" {
-                exec("systemctl", &["disable", "keyd.service"], 20)?;
-            }
+        }
+        if enabled == "disabled" {
+            exec("systemctl", &["disable", "keyd.service"], 20)?;
         }
         return Err(e);
     }
@@ -126,6 +133,69 @@ fn install_hotkeys(c: &Config) -> Result<()> {
     println!("Physical keyboard bindings installed");
     Ok(())
 }
+fn foreign_keyd_config(path: &Path) -> Result<bool> {
+    let dir = match fs::read_dir(path.parent().expect("keyd path parent")) {
+        Ok(dir) => dir,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e.into()),
+    };
+    for entry in dir {
+        let entry = entry?.path();
+        if entry != path && entry.extension().is_some_and(|s| s == "conf") {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Installer reconciliation is deliberately narrower than explicit edits:
+/// never claim a foreign keyboard configuration or unsupported hardware.
+fn install_default_hotkeys(c: &Config) -> Result<()> {
+    ensure!(
+        settings::editable() == Some(true),
+        "restore the current profile before installing shortcuts"
+    );
+    let path = Path::new(KEYD);
+    if hardware::device(Path::new("/sys"), c).is_err() {
+        println!("Shortcuts not activated: no qualified iMac hardware");
+        return Ok(());
+    }
+    if foreign_keyd_config(path)? {
+        println!("Shortcuts not activated: existing keyd configuration; use keyd-config to merge manually");
+        return Ok(());
+    }
+    match fs::symlink_metadata(path) {
+        Ok(_) => {
+            if !instant_boot::secure_read(path)
+                .is_ok_and(|v| v.starts_with(b"# PrismSwitch: physical shortcuts;"))
+            {
+                println!("Shortcuts not activated: unmanaged keyd configuration");
+                return Ok(());
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+        Err(e) => return Err(e.into()),
+    }
+    if !c.shortcuts.is_empty() {
+        if !active("keyd", &["--version"]) {
+            println!("Shortcuts saved but inactive: install keyd and run sudo prismswitch hotkeys-install");
+            return Ok(());
+        }
+        let unit = exec(
+            "systemctl",
+            &["show", "-p", "UnitFileState", "--value", "keyd.service"],
+            5,
+        );
+        if !unit.is_ok_and(|v| matches!(v.as_str(), "enabled" | "disabled")) {
+            println!(
+                "Shortcuts saved but inactive: keyd service is unavailable or managed externally"
+            );
+            return Ok(());
+        }
+    }
+    install_hotkeys(c)
+}
+
 fn configure(c: Config, hotkeys: bool) -> Result<()> {
     ensure!(
         !Path::new(STATE).exists(),
@@ -244,7 +314,8 @@ fn run() -> Result<()> {
         | ["profile", _]
         | ["configure"]
         | ["configure", "--no-hotkeys"]
-        | ["hotkeys-install"] => {}
+        | ["hotkeys-install"]
+        | ["hotkeys-install", "--if-safe"] => {}
         _ => {
             usage();
             bail!("invalid arguments")
@@ -271,6 +342,7 @@ fn run() -> Result<()> {
         ["configure"] => return configure(c, true),
         ["configure", "--no-hotkeys"] => return configure(c, false),
         ["hotkeys-install"] => return install_hotkeys(&c),
+        ["hotkeys-install", "--if-safe"] => return install_default_hotkeys(&c),
         _ => {}
     }
     let dev = hardware::device(sys, &c)?;
@@ -407,5 +479,23 @@ fn main() {
     if let Err(e) = run() {
         eprintln!("PrismSwitch: {e:#}");
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod install_tests {
+    use super::*;
+    #[test]
+    fn foreign_keyboard_files_are_not_claimed() {
+        let dir = std::env::temp_dir().join(format!("prism-keyd-policy-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let owned = dir.join("prismswitch.conf");
+        assert!(!foreign_keyd_config(&owned).unwrap());
+        fs::write(&owned, "owned").unwrap();
+        fs::write(dir.join("notes.txt"), "not a config").unwrap();
+        assert!(!foreign_keyd_config(&owned).unwrap());
+        fs::write(dir.join("default.conf"), "foreign").unwrap();
+        assert!(foreign_keyd_config(&owned).unwrap());
+        fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 
+sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 def sibling(name):
     spec = importlib.util.spec_from_file_location(name, HERE / (name + ".py"))
@@ -30,7 +31,6 @@ trial = sibling("prismswitch-ram-trial")
 NEXT = "prismswitch-ram-next.service"
 MENU = Path("/boot/limine.conf")
 PLAN = Path("/etc/prismswitch/ram-next.conf")
-BACKUP = Path("/var/lib/prismswitch/rollback")
 EFI = Path("/sys/firmware/efi/efivars")
 BOOT_LOCK = Path("/run/lock/boot-partition.lock")
 MENU_LIMIT = 4 * 1024 * 1024
@@ -245,13 +245,8 @@ def apply(edit):
             return info
         no_pending_boot()
         new = select_default(old, limine.MONITOR if edit["power"] else normal)
-        backup = BACKUP
-        backup.mkdir(mode=0o700, parents=True, exist_ok=True)
-        if backup.is_symlink() or backup.stat().st_uid or backup.stat().st_mode & 0o022:
-            raise ValueError("unsafe rollback directory")
-        folder = Path(tempfile.mkdtemp(prefix="boot-settings-", dir=backup))
-        atomic(folder / "limine.conf", old)
-        atomic(folder / "ram-next.json", json.dumps(state))
+        # Keep the preimage only in this process for atomic compensation.
+        # Successful settings edits never create historical backup files.
 
     service_attempted = False
     write_attempted = False
@@ -305,7 +300,7 @@ def apply(edit):
             except Exception as rollback_error:
                 failures.append(str(rollback_error))
         if failures:
-            raise ValueError(f"{error}; rollback incomplete: {'; '.join(failures)}; backup {folder}") from error
+            raise ValueError(f"{error}; rollback incomplete: {'; '.join(failures)}") from error
         raise
 
 

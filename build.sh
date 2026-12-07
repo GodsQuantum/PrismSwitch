@@ -9,7 +9,7 @@ done
 # Stable baseline: do not specialize to the build host's CPU.
 export CARGO_TARGET_DIR="$PWD/target"
 cargo build --release --locked
-gcc -O2 -Wall -o target/release/SmcDumpKey SmcDumpKey.c
+gcc -O2 -Wall -o target/release/SmcDumpKey src/smc/SmcDumpKey.c
 ref=source-archive
 if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     ref=$(git rev-parse HEAD)

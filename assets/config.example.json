@@ -4,7 +4,7 @@
   "audio_passthrough": false,
   "audio_dsp": false,
   "user": "",
-  "shortcuts": {"toggle": "Ctrl+Alt+M", "eco": "Ctrl+Alt+E"},
+  "shortcuts": {"toggle": "Ctrl+Alt+M", "eco": "Ctrl+Alt+E", "ultra-eco": "Ctrl+Alt+U"},
   "profiles": {
     "eco": {"cpu_percent": 0, "disable_boost": true, "pause_services": []}
   }

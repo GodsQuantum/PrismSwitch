@@ -1,6 +1,6 @@
 # Instant Monitor, Ultra Eco RAM and settings
 
-Development preview. The normal installer provides the controller, optional graphical settings and recovery commands. It does **not** install or activate an experimental boot integration automatically.
+Development preview. The normal installer provides the controller, default M/E/U bindings where keyd is installed and safe to configure, optional graphical settings and recovery commands. It does **not** install or activate an experimental boot integration automatically.
 
 ## Choose a mode
 
@@ -11,7 +11,7 @@ Development preview. The normal installer provides the controller, optional grap
 | Instant Monitor | Disk boot, minimal systemd target | Start as a monitor without starting the graphical desktop. A subsequent short Power press requests the installed desktop. |
 | Ultra Eco RAM | Separate qualified RAM appliance | Minimal monitor system; hand off to the installed Linux root in the same boot. A desktop restart is needed to enter RAM mode from the full desktop. |
 
-The optional U shortcut requests the native Plasma/GNOME restart confirmation from an unlocked local session on the internal display. It does not reboot directly as root. The verified clean-shutdown hook chooses the qualified RAM boot for the next start. Other desktops can use their normal restart menu. Save work before restarting. M/E are live desktop controls, not RAM appliance shortcuts.
+The default U shortcut (customizable or disableable) requests the native Plasma/GNOME restart confirmation from an unlocked local session on the internal display. It does not reboot directly as root. The verified clean-shutdown hook chooses the qualified RAM boot for the next start. Other desktops can use their normal restart menu. Save work before restarting. M/E are live desktop controls, not RAM appliance shortcuts.
 
 ## Settings
 
@@ -19,7 +19,7 @@ Run `prismswitch-settings` as a regular user with Python 3, Tkinter, pkexec and 
 
 ![Settings application in demonstration mode](settings-screenshot.png)
 
-On a previously qualified Limine installation, the startup page manages the default monitor workflow and the clean-shutdown RAM preference. It retains the normal kernel entry and manual recovery choices. It refuses to modify startup while a monitor/profile transaction is active or a one-shot boot is pending. It checks the kernel and appliance hashes and preserves a rollback copy. A setting change does not reboot. The Power switch here controls the **boot workflow**, not arbitrary remapping or disabling of the physical power button in firmware or logind.
+On a previously qualified Limine installation, the startup page manages the default monitor workflow and the clean-shutdown RAM preference. It retains the normal kernel entry and manual recovery choices. It refuses to modify startup while a monitor/profile transaction is active or a one-shot boot is pending. It checks the kernel and appliance hashes. Failed edits are compensated within the running transaction; no historical boot-menu or application backups are accumulated. A setting change does not reboot. The Power switch here controls the **boot workflow**, not arbitrary remapping or disabling of the physical power button in firmware or logind.
 
 ## Qualification matrix
 
@@ -35,7 +35,7 @@ Physical Power press and cold start, actual sound and image quality after all up
 
 ## Boot integration for qualified systems
 
-The controller is based on Linux x86-64, systemd and the applesmc key-index ABI. The current native RAM builder is a specialized Arch/CachyOS mkinitcpio implementation for a verified Btrfs installation with the expected network, UFW and SSH integration. It requires an explicitly qualified thermal policy; native automatic SMC control is checked, or a separately qualified local helper can be included. Do not copy a machine's RAM archive to another installation. The public installer deliberately leaves these boot paths opt-in.
+The controller is based on Linux x86-64, systemd and the applesmc key-index ABI. The current native RAM builder is a specialized Arch/CachyOS mkinitcpio implementation for a verified Btrfs installation with the expected network, UFW and SSH integration. It requires an explicitly qualified thermal policy; native automatic SMC control is checked, or a separately qualified local helper can be included. Do not copy a machine's RAM archive to another installation. The public installer deliberately leaves these boot paths opt-in; default U is a guarded request, not automatic enrollment.
 
 Use the read-only `prismswitch instant-probe` and `prismswitch instant-ram-plan` commands to inspect requirements. The example configuration files in `tools/` are examples, not ready-to-boot configurations. Qualify hardware, root/home identity, fan control, native systemd units, an intact recovery boot and exact kernel/initramfs before enabling a monitor boot. The native builder's `--help` describes its explicit preflight options.
 

@@ -311,7 +311,7 @@ class App:
                      font=("DejaVu Sans", 11, "bold"), anchor="w").pack(fill="x")
             self.label(box, self.t.get(action+"_desc", self.t["profile_desc"]), small=True)
             on = tk.BooleanVar(value=action in value["shortcuts"])
-            chord = tk.StringVar(value=value["shortcuts"].get(action, DEFAULTS.get(action, "")))
+            chord = tk.StringVar(value=value["shortcuts"].get(action, value.get("defaults", DEFAULTS).get(action, "")))
             check = ttk.Checkbutton(self.rows, variable=on, command=self.update_states)
             check.grid(row=i, column=1, padx=10, sticky="w")
             entry = ttk.Entry(self.rows, width=18, textvariable=chord)

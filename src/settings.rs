@@ -75,6 +75,7 @@ pub fn read(path: &Path) -> Result<()> {
         "{}",
         serde_json::json!({
             "shortcuts": c.shortcuts,
+            "defaults": Config::default().shortcuts,
             "profiles": c.profiles.keys().collect::<Vec<_>>(),
             "editable": editable(),
             "keyd": os::active("keyd", &["--version"]),

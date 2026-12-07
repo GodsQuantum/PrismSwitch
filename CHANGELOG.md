@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased — Instant Monitor, Ultra Eco RAM and graphical settings
+## 0.5.1 — native defaults and repository cleanup
+
+- Default M/E/U bindings are shared by the controller and graphical settings. The installer activates them when supported hardware and an unclaimed keyd configuration are available, and preserves saved choices.
+- Idempotent keyboard reconciliation; no repeated reload for an already active matching configuration.
+- Boot settings use in-memory transaction compensation, not accumulated backup menus.
+- Group translations, configuration, artwork, C helper and preserved upstream utilities into their respective directories.
+
+## 0.5.0 development — Instant Monitor, Ultra Eco RAM and graphical settings
 
 - Real installation audit: keep the runtime directory private while allowing graphical edits, support large snapshot-generated Limine menus, preserve harmless formatting in verified RAM entries, and avoid locking the shutdown hook during startup preference changes.
 - CI produces matching prebuilt installer artifacts; checkout/build receipt validation prevents mixed-version installation.

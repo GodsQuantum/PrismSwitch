@@ -95,34 +95,21 @@ class BootSettings(unittest.TestCase):
                        "ram_available": True}, self.menu, "Example/linux", state)
             after = ({"revision": "new", "power": True, "ram": False,
                       "ram_available": True}, self.menu, "Example/linux", (True, False, False))
-            with patch.object(m, "MENU", menu), patch.object(m, "BACKUP", base / "rollback"), \
+            with patch.object(m, "MENU", menu), \
                  patch.object(m, "EFI", base / "efi"), patch.object(m, "read_menu", menu.read_text), \
                  patch.object(m, "BOOT_LOCK", base / "boot.lock"), patch.object(m, "guarded_installed"), \
                  patch.object(m, "snapshot", side_effect=[before, after]), \
                  patch.object(m, "change_next") as service, patch.object(m.os, "getuid", return_value=0):
-                # The fixture directory belongs to the test user. Exercise the
-                # transaction in its actual filesystem, with ownership metadata
-                # mocked only for the backup directory.
-                backup = base / "rollback"
-                backup.mkdir(mode=0o700)
-                original_stat = Path.stat
-                def owned(path, *args, **kwargs):
-                    result = original_stat(path, *args, **kwargs)
-                    if path == backup:
-                        from types import SimpleNamespace
-                        return SimpleNamespace(st_uid=0, st_mode=result.st_mode)
-                    return result
                 def assert_unlocked(*_):
                     with open(base / "boot.lock", "ab") as lock:
                         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 service.side_effect = assert_unlocked
-                with patch.object(Path, "stat", owned):
-                    with self.assertRaisesRegex(ValueError, "readback mismatch"):
-                        m.apply({"revision": "old", "power": False, "ram": False})
+                with self.assertRaisesRegex(ValueError, "readback mismatch"):
+                    m.apply({"revision": "old", "power": False, "ram": False})
                 self.assertEqual(menu.read_text(), self.menu)
                 self.assertEqual([x.args for x in service.call_args_list],
                                  [(True, False, False), state])
-                self.assertEqual(next(backup.glob("*/limine.conf")).read_text(), self.menu)
+                self.assertEqual({p.name for p in base.iterdir()}, {"limine.conf", "boot.lock"})
 
 
 if __name__ == "__main__":

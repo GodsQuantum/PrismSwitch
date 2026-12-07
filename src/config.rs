@@ -32,7 +32,7 @@ pub struct Config {
 }
 impl Default for Config {
     fn default() -> Self {
-        serde_json::from_str(include_str!("../config.example.json"))
+        serde_json::from_str(include_str!("../assets/config.example.json"))
             .expect("valid embedded defaults")
     }
 }
@@ -291,10 +291,12 @@ mod tests {
         let text = c.keyd().unwrap();
         assert!(text.contains("m = command(/usr/local/bin/prismswitch toggle)"));
         assert!(text.contains("e = command(/usr/local/bin/prismswitch profile eco)"));
+        assert!(text.contains("u = command(/usr/local/bin/prismswitch ultra-eco)"));
     }
     #[test]
-    fn ultra_is_optional_and_not_a_profile() {
+    fn ultra_is_enabled_by_default_but_can_be_disabled() {
         let mut c = Config::default();
+        c.shortcuts.remove("ultra-eco");
         assert!(!c.keyd().unwrap().contains("ultra-eco"));
         c.shortcuts.insert("ultra-eco".into(), "Ctrl+Alt+U".into());
         assert!(c

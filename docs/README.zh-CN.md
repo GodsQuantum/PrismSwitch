@@ -1,13 +1,13 @@
-<p align="center"><img src="branding/banner.svg" width="100%" alt="PrismSwitch"></p>
+<p align="center"><img src="../assets/branding/banner.svg" width="100%" alt="PrismSwitch"></p>
 
 <h1 align="center">PrismSwitch</h1>
 <p align="center"><strong>双输入，一块屏幕。</strong><br>在 Linux 下让兼容的老款 iMac 重获新生，成为 DisplayPort 显示器。</p>
-<p align="center"><a href="README.md">English</a> · <a href="README.fr.md">Français</a> · <a href="README.zh-CN.md">简体中文</a></p>
+<p align="center"><a href="../README.md">English</a> · <a href="README.fr.md">Français</a> · <a href="README.zh-CN.md">简体中文</a></p>
 
 ## 功能
 
 - 在 iMac 内置显卡和外部 Mini DisplayPort 信号源之间进行硬件切换，无需远程桌面串流。
-- 可自定义快捷键，通过 keyd 可在登录界面使用。
+- 通过 keyd 自定义快捷键；M/E 可在登录界面使用，U 需要本地未锁定的桌面会话。
 - 可恢复的多种节能配置：CPU 频率上限、Turbo 控制、选择性暂停用户服务，以及可选的内部 DPMS 熄屏。
 - 图形设置和终端配置向导、SSH 恢复命令、串行化 SMC 访问、状态读回和回滚。
 - 原生 Rust 控制器，保留上游 C SMC 工具。图形设置界面可选，需 Python/Tk；启动管理工具使用 Python 3。
@@ -24,7 +24,7 @@
 
 需要 Linux x86-64、systemd、applesmc 的 SMC 键索引 sysfs 接口、Rust 1.85+（仅构建时）、GCC 和兼容的原生 DP 信号源及线缆。KDE Wayland 的 DPMS 需要 kscreen-doctor，X11 需要 xset。请保留 SSH 连接以便恢复。接口形状相同不代表硬件兼容。
 
-**0.5.0 开发预览版：** 已在一台参考 iMac11,1 上验证硬件路由、RAM v10 启动及返回已安装系统。更新后的控制器和 Python 测试在 Debian 13、Fedora 43 和 Arch Linux 中通过，但不代表所有发行版的原生启动均已验证。实体电源键操作与插座功耗实测仍待确认。参见 [Instant Monitor 与验证矩阵](docs/INSTANT_MONITOR.md)。
+**0.5.1 开发预览版：** 已在一台参考 iMac11,1 上验证硬件路由、RAM v10 启动及返回已安装系统。更新后的控制器和 Python 测试在 Debian 13、Fedora 43 和 Arch Linux 中通过，但不代表所有发行版的原生启动均已验证。实体电源键操作与插座功耗实测仍待确认。参见 [Instant Monitor 与验证矩阵](INSTANT_MONITOR.md)。
 
 ## 安装
 
@@ -37,7 +37,7 @@ cd PrismSwitch
 sudo prismswitch configure
 ```
 
-构建过程使用普通用户权限，生成原生二进制文件和 SHA-256 校验记录。已有构建可使用 sudo ./install.sh --prebuilt。安装程序不会自动切换屏幕、安装系统软件包或覆盖现有配置。如果已有其他 keyd 配置，请使用 configure --no-hotkeys，并手动合并 prismswitch keyd-config 输出的绑定。
+构建过程使用普通用户权限，生成原生二进制文件和 SHA-256 校验记录。已有构建可使用 sudo ./install.sh --prebuilt。安装程序不会自动切换屏幕、安装系统软件包或覆盖现有配置。在已通过验证且安装了 keyd 的 iMac 上，会自动应用已保存的快捷键（全新安装默认 M/E/U）并启用开机服务。其他 keyd 配置不会被覆盖；请使用 configure --no-hotkeys，手动合并 prismswitch keyd-config 输出的绑定。
 
 无需在 iMac 上安装 Rust：从同一提交的成功 [Linux 检查](https://github.com/GodsQuantum/PrismSwitch/actions) 下载 **prismswitch-linux-x86_64** 构建产物，将四个文件解压到该仓库的 `target/release/`，再运行 `sudo ./install.sh --prebuilt`。构建使用 Ubuntu 24.04，需要兼容的 x86-64 glibc。安装程序验证构建记录和 SHA-256 校验值。
 
@@ -45,7 +45,7 @@ sudo prismswitch configure
 
 从应用程序菜单打开 **PrismSwitch 设置**，或以普通用户身份运行 `prismswitch-settings`。可选图形界面需要 Python 3 和 Tkinter（Debian/Ubuntu：`python3-tk`，Fedora：`python3-tkinter`，Arch：`tk`）、pkexec 以及桌面授权代理。仅在读取或应用特权设置时请求管理员授权。全局快捷键需要 keyd。
 
-![PrismSwitch 图形设置：快捷键与启动选项](docs/settings-screenshot.png)
+![PrismSwitch 图形设置：快捷键与启动选项](settings-screenshot.png)
 
 *真实应用程序截图，使用演示配置；未修改任何设备设置。*
 
@@ -57,13 +57,13 @@ sudo prismswitch configure
 |---|---|
 | Ctrl+Alt+M | 普通输入切换，先恢复任何已启用的节能配置。 |
 | Ctrl+Alt+E | 启用外部输入节能模式；再次按下恢复内置输入及原始设置。 |
-| Ctrl+Alt+U（可选） | 请求桌面原生重启确认，进入已验证的 Ultra Eco RAM 启动模式。 |
+| Ctrl+Alt+U | 请求桌面原生重启确认，进入已验证的 Ultra Eco RAM 启动模式。 |
 
-Eco 保留已安装的操作系统和正在运行的应用。Ultra Eco RAM 是独立启动模式，不是更强的实时节能配置：请先保存工作，再正常重启。已验证的系统会在正常关机时选择下一次 RAM 启动。只有在 RAM 后端通过验证后才配置可选操作 `ultra-eco`。Plasma/GNOME 原生确认对话框需要本地、未锁定的图形会话及内置显示器。其他桌面可使用正常的重启菜单。Instant Monitor 模式下，按 iMac 电源键请求返回已安装的桌面。M/E 快捷键适用于运行中的桌面，而非 RAM 环境。参阅[验证矩阵](docs/INSTANT_MONITOR.md)。
+Eco 保留已安装的操作系统和正在运行的应用。Ultra Eco RAM 是独立启动模式，不是更强的实时节能配置：请先保存工作，再正常重启。已验证的系统会在正常关机时选择下一次 RAM 启动。默认 U 操作为 `ultra-eco`；RAM 后端未经验证时拒绝重启或修改固件。三个默认快捷键均可自定义或禁用，更新保留用户选择。Plasma/GNOME 原生确认对话框需要本地、未锁定的图形会话及内置显示器。其他桌面可使用正常的重启菜单。Instant Monitor 模式下，按 iMac 电源键请求返回已安装的桌面。M/E 快捷键适用于运行中的桌面，而非 RAM 环境。参阅[验证矩阵](INSTANT_MONITOR.md)。
 
 快捷键必须由 **iMac** 接收，而不是外部信号源电脑。配置向导允许添加多个命名配置并设置快捷键。CPU 百分比基于原有允许频率范围：0 表示最低频率，100 表示原有上限。状态暂存在 /run，仅暂停明确指定的非 root 用户服务。节能模式启用期间会阻止系统休眠。
 
-参阅[配置示例](config.example.json)和[技术指南](docs/TECHNICAL.md)。
+参阅[配置示例](../assets/config.example.json)和[技术指南](TECHNICAL.md)。
 
 ## 命令（使用 sudo）
 
@@ -74,6 +74,7 @@ Eco 保留已安装的操作系统和正在运行的应用。Ultra Eco RAM 是�
 | prismswitch status | 读取 SMC 路由请求及配置状态 |
 | prismswitch kick | 切回内部，等待三秒，再切换外部 |
 | prismswitch restore | 恢复电源设置，不改变输入 |
+| prismswitch ultra-eco | 请求已验证 RAM 启动的原生重启确认 |
 | prismswitch configure | 交互式配置 |
 | prismswitch hotkeys-install | 应用已保存并验证的快捷键 |
 | prismswitch validate | 验证配置 |
@@ -83,20 +84,22 @@ Eco 保留已安装的操作系统和正在运行的应用。Ultra Eco RAM 是�
 
 安装 `alsa-utils`，在 `/etc/prismswitch/config.json` 中设置 `"audio_passthrough": true`，或使用配置向导。PrismSwitch 自动识别 CS4206，通过原生 `alsaloop` 和临时非特权 systemd 服务在外部显示模式（普通和节能）转发音频，返回内部显示时停止并恢复原 IEC958 采集开关。`sudo prismswitch audio-sync` 不切换屏幕即可同步音频状态。`status` 验证设备状态，不代表扬声器实际发声。
 
-已测试的音频格式为 48 kHz 双声道 PCM。信号源应选择 iMac 的 HDMI/DP 音频输出。WirePlumber 0.5 下可参考[英文说明](README.md#optional-displayport-audio-relay-imac111)的 `Color LCD` 专用规则即使没有播放也保持 PCM 时钟，避免空闲噪声。断线、信号源重启、其他采样率和机型仍需验证。默认禁用音频转发。
+已测试的音频格式为 48 kHz 双声道 PCM。信号源应选择 iMac 的 HDMI/DP 音频输出。WirePlumber 0.5 下可参考[英文说明](../README.md#optional-displayport-audio-relay-imac111)的 `Color LCD` 专用规则即使没有播放也保持 PCM 时钟，避免空闲噪声。断线、信号源重启、其他采样率和机型仍需验证。默认禁用音频转发。
 
 卸载：sudo ./uninstall.sh。保留系统软件包、其他 keyd 设置、当前输入和 PrismSwitch 配置。
 
 ## 开发
 
+[macOS 与 Windows 可行性](PLATFORMS.md) · [更新日志](../CHANGELOG.md)。`src/` 包含控制器，`tools/` 包含工具和测试，`assets/` 包含资源，`docs/` 包含文档。历史上游工具位于 `tools/legacy/`。
+
 运行 cargo test --locked 与 shellcheck build.sh install.sh uninstall.sh。自动化测试与实际硬件验证分开。
 
-[技术指南](docs/TECHNICAL.md) · [品牌素材](branding/PRESSKIT.md) · [上游 README](docs/UPSTREAM_README.md) · [许可证与致谢](NOTICE.md)
+[技术指南](TECHNICAL.md) · [品牌素材](../assets/branding/PRESSKIT.md) · [上游 README](UPSTREAM_README.md) · [许可证与致谢](../NOTICE.md)
 
 本项目是 floe/smc_util 的独立分支。新控制器采用 GPL-2.0-only，原有文件保留各自许可证。与 Apple 无隶属关系，亦不代表上游认可。
 
 ## 音频与外设 (0.4.0)
 
-iMac11,1 可选用四声道 ALSA 音频校正（`alsa-utils`、`swh-plugins`）；在配置向导中启用 `audio_passthrough` 和 `audio_dsp`。不可用时回退至立体声。实际声学效果仍待验证。通过 SSH 按需共享摄像头及麦克风，参见 [Peripheral sharing](docs/PERIPHERALS.md)。安装不会自动共享外设。
+iMac11,1 可选用四声道 ALSA 音频校正（`alsa-utils`、`swh-plugins`）；在配置向导中启用 `audio_passthrough` 和 `audio_dsp`。不可用时回退至立体声。实际声学效果仍待验证。通过 SSH 按需共享摄像头及麦克风，参见 [Peripheral sharing](PERIPHERALS.md)。安装不会自动共享外设。
 
-**0.5.0 — 自动配对：** 在 iMac 上运行 `prismswitch-pair-source SOURCE_SSH_ALIAS IMAC_SSH_ALIAS`，向受信任的 Linux 信号源安装客户端。摄像头和麦克风随外部显示模式连接或断开，不强制更改默认设备。可用 `--no-camera` 或 `--no-mic` 禁用。参见 [外设文档](docs/PERIPHERALS.md)。
+**0.5.0 — 自动配对：** 在 iMac 上运行 `prismswitch-pair-source SOURCE_SSH_ALIAS IMAC_SSH_ALIAS`，向受信任的 Linux 信号源安装客户端。摄像头和麦克风随外部显示模式连接或断开，不强制更改默认设备。可用 `--no-camera` 或 `--no-mic` 禁用。参见 [外设文档](PERIPHERALS.md)。

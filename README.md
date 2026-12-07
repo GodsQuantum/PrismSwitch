@@ -1,12 +1,12 @@
-<p align="center"><img src="branding/banner.svg" width="100%" alt="PrismSwitch — Two inputs. One screen."></p>
+<p align="center"><img src="assets/branding/banner.svg" width="100%" alt="PrismSwitch — Two inputs. One screen."></p>
 
 <h1 align="center">PrismSwitch</h1>
 <p align="center"><strong>Two inputs. One screen.</strong><br>Bring a compatible vintage iMac back to life as a DisplayPort monitor under Linux.</p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.fr.md">Français</a> · <a href="README.zh-CN.md">简体中文</a></p>
+<p align="center"><a href="README.md">English</a> · <a href="docs/README.fr.md">Français</a> · <a href="docs/README.zh-CN.md">简体中文</a></p>
 <p align="center">
   <a href="https://github.com/GodsQuantum/PrismSwitch/actions/workflows/ci.yml"><img alt="Linux checks" src="https://github.com/GodsQuantum/PrismSwitch/actions/workflows/ci.yml/badge.svg"></a>
-  <img alt="Preview" src="https://img.shields.io/badge/status-0.5.0%20preview-14283A">
+  <img alt="Preview" src="https://img.shields.io/badge/status-0.5.1%20preview-14283A">
   <img alt="Linux x86-64" src="https://img.shields.io/badge/platform-Linux%20x86--64-58D6C5">
   <a href="LICENSE"><img alt="GPL-2.0" src="https://img.shields.io/badge/license-GPL--2.0-0B1622"></a>
 </p>
@@ -16,7 +16,7 @@
 Switch the physical display input, not a remote desktop stream. PrismSwitch builds on Florian Echtler's SMC reverse engineering and the original Linux SMC utility.
 
 - Normal switching between the iMac's own GPU and an external Mini DisplayPort source.
-- Customizable keyboard shortcuts, including at the login screen with **keyd**.
+- Customizable keyboard shortcuts with **keyd**. M/E can work at the login screen; U requires an unlocked local desktop.
 - Multiple reversible power profiles: CPU cap, turbo control, optional local user-service pausing and optional internal DPMS blanking.
 - Graphical settings and terminal setup wizard; SSH recovery, serialized SMC access, readback and rollback.
 - Native Rust controller and original small C SMC helper. Python/Tk is optional for the settings GUI; boot-management tools use Python 3.
@@ -33,7 +33,7 @@ Switch the physical display input, not a remote desktop stream. PrismSwitch buil
 
 Linux x86-64, systemd, applesmc key-index sysfs ABI, Rust 1.85+ (build only), GCC and a compatible native DP source/cable are required. The optional DPMS integration targets KDE Wayland or X11 with the corresponding tools. Keep SSH access available for recovery. Do not assume hardware compatibility merely because an iMac has a Mini DisplayPort-shaped connector.
 
-**0.5.0 development preview:** hardware routing and RAM v10 boot/handoff have been qualified on a reference iMac11,1. The updated controller and Python tests pass on Debian 13, Fedora 43 and Arch Linux; this is not a full native boot certification for every distribution. Physical Power-button use and wall-power measurements remain separate validation gates. See [Instant Monitor and the qualification matrix](docs/INSTANT_MONITOR.md).
+**0.5.1 development preview:** hardware routing and RAM v10 boot/handoff have been qualified on a reference iMac11,1. The updated controller and Python tests pass on Debian 13, Fedora 43 and Arch Linux; this is not a full native boot certification for every distribution. Physical Power-button use and wall-power measurements remain separate validation gates. See [Instant Monitor and the qualification matrix](docs/INSTANT_MONITOR.md).
 
 ## Install
 
@@ -43,10 +43,11 @@ Install Rust/Cargo, GCC, systemd tools and util-linux. For hotkeys install [keyd
 git clone https://github.com/GodsQuantum/PrismSwitch.git
 cd PrismSwitch
 ./install.sh
+# Optional: customize the default bindings and power profiles.
 sudo prismswitch configure
 ```
 
-The unprivileged build creates a native binary and checksummed build receipt; only installation is elevated. For an existing build use sudo ./install.sh --prebuilt. The installer does not switch the display, install packages or change an existing configuration. Existing keyd configurations are never overwritten: use the wizard with --no-hotkeys and merge the output of prismswitch keyd-config into your own configuration. The keys must be received by the **iMac's** keyboard, not the external source computer.
+The unprivileged build creates a native binary and checksummed build receipt; only installation is elevated. For an existing build use sudo ./install.sh --prebuilt. The installer does not switch the display, install packages or overwrite saved preferences. On qualified iMac hardware with keyd already installed, it automatically applies the saved shortcuts (M/E/U on a fresh install) and enables the service for subsequent boots. It leaves foreign keyd configurations untouched; use the wizard with --no-hotkeys and merge the output of prismswitch keyd-config manually. The keys must be received by the **iMac's** keyboard, not the external source computer.
 
 To avoid installing a Rust toolchain on the iMac, download the **prismswitch-linux-x86_64** artifact from a successful [Linux checks run](https://github.com/GodsQuantum/PrismSwitch/actions) for the same commit, extract its four files into `target/release/` in that checkout, then use `sudo ./install.sh --prebuilt`. The build is made on Ubuntu 24.04; a compatible x86-64 glibc runtime is required. The installer checks the build receipt and SHA-256 files.
 
@@ -66,13 +67,13 @@ Change or disable each keyboard shortcut, including custom profiles. On an alrea
 |---|---|
 | Ctrl+Alt+M | Normal display toggle; restore any active power profile first. |
 | Ctrl+Alt+E | Activate the external eco profile; press again to return to internal and restore settings. |
-| Ctrl+Alt+U (optional) | Request the desktop's native restart confirmation for qualified Ultra Eco RAM boot. |
+| Ctrl+Alt+U | Request the desktop's native restart confirmation for qualified Ultra Eco RAM boot. |
 
-Eco keeps the installed OS and open applications running. Ultra Eco RAM is a separate boot, not a stronger live profile: save work and restart normally. On a qualified system the clean-shutdown hook selects the RAM entry for the next boot. The optional shortcut action is `ultra-eco`; configure it only after the RAM backend is qualified. The native Plasma/GNOME dialog requires an unlocked local session and the internal display. Other desktops can use their normal restart menu. In Instant Monitor, use the iMac's Power button to request the installed desktop. The ordinary M/E bindings are intended for the running desktop, not the RAM appliance. See the [qualification matrix](docs/INSTANT_MONITOR.md).
+Eco keeps the installed OS and open applications running. Ultra Eco RAM is a separate boot, not a stronger live profile: save work and restart normally. On a qualified system the clean-shutdown hook selects the RAM entry for the next boot. The default U action is `ultra-eco`. It refuses to restart or change firmware if the RAM backend is not qualified. All three default bindings can be customized or disabled; upgrades preserve those choices. The native Plasma/GNOME dialog requires an unlocked local session and the internal display. Other desktops can use their normal restart menu. In Instant Monitor, use the iMac's Power button to request the installed desktop. The ordinary M/E bindings are intended for the running desktop, not the RAM appliance. See the [qualification matrix](docs/INSTANT_MONITOR.md).
 
 Create additional named profiles and choose their shortcuts in the wizard. CPU range percentage is relative to the original allowed range: 0 is the minimum, 100 retains the current cap. Power settings are stored temporarily under /run and restored on exit. Only explicitly selected non-root user services can be paused. System sleep is inhibited while a profile is active. Actual energy use depends on hardware.
 
-See [example configuration](config.example.json) and [technical guide](docs/TECHNICAL.md) for details.
+See [example configuration](assets/config.example.json) and [technical guide](docs/TECHNICAL.md) for details.
 
 ## CLI
 
@@ -83,6 +84,7 @@ See [example configuration](config.example.json) and [technical guide](docs/TECH
 | prismswitch status | Read SMC routing request and controller profile |
 | prismswitch kick | Re-train by switching off, waiting three seconds, switching on |
 | prismswitch restore | Restore power settings without changing input |
+| prismswitch ultra-eco | Request native confirmation of a qualified RAM restart |
 | prismswitch configure | Interactive setup |
 | prismswitch hotkeys-install | Apply validated saved keyd bindings |
 | prismswitch validate | Validate configuration |
@@ -119,8 +121,15 @@ To uninstall, run sudo ./uninstall.sh from this checkout. The installer leaves s
 
 ## Development
 
-Run cargo test --locked and shellcheck build.sh install.sh uninstall.sh. CI checks the C helper, Rust controller and shell scripts; hardware tests are explicitly separate.
+Run cargo test --locked and shellcheck build.sh install.sh uninstall.sh. CI checks the C helper, Rust controller, Python tools and shell scripts; hardware tests are explicitly separate.
 
-[Technical guide](docs/TECHNICAL.md) · [Brand kit](branding/PRESSKIT.md) · [Original upstream README](docs/UPSTREAM_README.md) · [License and credits](NOTICE.md)
+- `src/`: Rust controller and native SMC helper.
+- `tools/`: settings, native boot integration, client tools and tests; historical upstream utilities are isolated in `tools/legacy/`.
+- `assets/`: default configuration, artwork and audio profile.
+- `docs/`: translated READMEs, technical and compatibility guides.
+
+[macOS and Windows feasibility](docs/PLATFORMS.md) · [Changelog](CHANGELOG.md).
+
+[Technical guide](docs/TECHNICAL.md) · [Brand kit](assets/branding/PRESSKIT.md) · [Original upstream README](docs/UPSTREAM_README.md) · [License and credits](NOTICE.md)
 
 Independent GPL-2.0-only controller and fork of [floe/smc_util](https://github.com/floe/smc_util). Original files retain their respective licenses. No affiliation with Apple or upstream endorsement.
