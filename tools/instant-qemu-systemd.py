@@ -125,8 +125,27 @@ systemctl is-active --quiet graphical.target || fail kill_recovery_graphical
 systemctl is-active --quiet display-manager.service || fail kill_recovery_display
 wait_for no_inhibitor
 echo PRISM_SYSTEMD_KILL_RECOVERY_PASS
+# Native logind call used by Ctrl+Alt+U. There is deliberately no desktop,
+# session unlock or confirmation agent involved in this isolated guest.
+systemctl start prism-qa-shutdown-inhibit.service
+shutdown_lock() {
+    busctl --system call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager ListInhibitors | grep -q PrismSwitch-QA-Shutdown
+}
+wait_for shutdown_lock
+if busctl --system --allow-interactive-authorization=no call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager RebootWithFlags t 1; then
+    fail shutdown_inhibitor_ignored
+fi
+[ "$(busctl --system get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager PreparingForShutdown)" = "b false" ] || fail unexpected_shutdown
+echo PRISM_SYSTEMD_REBOOT_INHIBITOR_PASS
+systemctl stop prism-qa-shutdown-inhibit.service
+if shutdown_lock; then fail stale_shutdown_inhibitor; fi
 echo PRISM_SYSTEMD_GUEST_PASS
-systemctl poweroff --force
+echo PRISM_SYSTEMD_NATIVE_REBOOT_REQUEST
+busctl --system --allow-interactive-authorization=no call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager RebootWithFlags t 1 || fail native_reboot
+echo PRISM_SYSTEMD_NATIVE_REBOOT_ACCEPTED
+# The VM is launched with -no-reboot and must exit on a real reset.
+sleep 15
+fail native_reboot_did_not_occur
 """
 
 # The first guest uses real packaged systemd units, executables and udev rules.
@@ -263,6 +282,8 @@ def make_root(root, binary, busybox, qa=True):
     put(root, "etc/systemd/system/prism-systemd-qa.service",
         "[Unit]\nAfter=prismswitch-instant.service\n[Service]\nType=oneshot\nExecStart=/usr/local/bin/prism-systemd-qa\nStandardOutput=journal+console\nStandardError=journal+console\nTimeoutStartSec=90s\n")
     link(root, "etc/systemd/system/prismswitch-instant.target.wants/prism-systemd-qa.service", "../prism-systemd-qa.service")
+    put(root, "etc/systemd/system/prism-qa-shutdown-inhibit.service",
+        "[Service]\nExecStart=/usr/bin/systemd-inhibit --what=shutdown --mode=block --who=PrismSwitch-QA-Shutdown --why=fixture /usr/bin/sleep 120\n")
     # Real target and dependencies, dummy display manager only.
     put(root, "etc/systemd/system/display-manager.service",
         "[Unit]\nDescription=QA display-manager marker\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/bin/true\n")
@@ -303,7 +324,9 @@ def run(args):
                     time.sleep(0.1)
                 log = serial.read_text(errors="replace") if serial.exists() else ""
                 required = ("PRISM_SYSTEMD_POWER_RELEASE_PASS", "PRISM_SYSTEMD_UNSUPPORTED_FALLBACK_PASS",
-                            "PRISM_SYSTEMD_KILL_RECOVERY_PASS", "PRISM_SYSTEMD_GUEST_PASS")
+                            "PRISM_SYSTEMD_KILL_RECOVERY_PASS", "PRISM_SYSTEMD_REBOOT_INHIBITOR_PASS",
+                            "PRISM_SYSTEMD_GUEST_PASS", "PRISM_SYSTEMD_NATIVE_REBOOT_REQUEST",
+                            "PRISM_SYSTEMD_NATIVE_REBOOT_ACCEPTED")
                 if proc.poll() != 0 or "PRISM_SYSTEMD_FAIL" in log or any(mark not in log for mark in required):
                     raise RuntimeError("native systemd guest QA did not pass")
                 print(log)

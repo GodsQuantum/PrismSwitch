@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 400" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="400" viewBox="0 0 1200 400" xml:lang="en" font-family="system-ui, Noto Sans CJK SC, sans-serif" role="img" aria-labelledby="title desc">
   <title id="title">PrismSwitch</title>
-  <desc id="desc">Two sources converge through a switch into a vintage desktop display.</desc>
+  <desc id="desc">Three configurable shortcuts; Ultra Eco restarts directly.</desc>
   <defs>
     <linearGradient id="back" x2="1" y2="1">
       <stop stop-color="#0B1622"/><stop offset="1" stop-color="#14283A"/>
@@ -9,15 +9,20 @@
   </defs>
   <rect width="1200" height="400" rx="28" fill="url(#back)"/>
   <rect width="1200" height="400" rx="28" fill="url(#grid)"/>
-  <rect x="56" y="54" width="192" height="32" rx="16" fill="#223D4B"/>
-  <text x="152" y="75" text-anchor="middle" font-family="system-ui, sans-serif" font-size="14" font-weight="650" letter-spacing="1.7" fill="#58D6C5">LINUX DISPLAY UTILITY</text>
-  <text x="56" y="183" font-family="system-ui, sans-serif" font-size="83" letter-spacing="-3" font-weight="750" fill="#EAF8F5">Prism<tspan fill="#58D6C5">Switch</tspan></text>
-  <text x="61" y="234" font-family="system-ui, sans-serif" font-size="31" fill="#AFC5C7">Two inputs. One screen.</text>
-  <text x="62" y="280" font-family="system-ui, sans-serif" font-size="18" fill="#AFC5C7">Target Display Mode  /  Custom hotkeys  /  Eco profiles</text>
-  <rect x="60" y="321" width="138" height="34" rx="8" fill="#14283A" stroke="#58D6C5"/>
-  <text x="129" y="344" font-size="16" font-family="system-ui, sans-serif" text-anchor="middle" fill="#58D6C5">Ctrl + Alt + M</text>
-  <rect x="211" y="321" width="138" height="34" rx="8" fill="#14283A" stroke="#A9A3FF"/>
-  <text x="280" y="344" font-size="16" font-family="system-ui, sans-serif" text-anchor="middle" fill="#A9A3FF">Ctrl + Alt + E</text>
+  <rect x="56" y="46" width="370" height="33" rx="16" fill="#223D4B"/>
+  <text x="74" y="68" font-size="15" font-weight="650" fill="#58D6C5">LINUX DISPLAY UTILITY</text>
+  <text x="56" y="163" font-size="79" letter-spacing="-3" font-weight="750" fill="#EAF8F5">Prism<tspan fill="#58D6C5">Switch</tspan></text>
+  <text x="60" y="211" font-size="31" font-weight="600" fill="#EAF8F5">Two inputs. One screen.</text>
+  <text x="60" y="252" font-size="22" fill="#AFC5C7">Use your iMac as a DisplayPort monitor.</text>
+  <rect x="60" y="287" width="194" height="72" rx="11" fill="#14283A" stroke="#58D6C5" stroke-width="1.5"/>
+  <text x="157" y="313" font-size="17" font-weight="650" text-anchor="middle" fill="#58D6C5">Ctrl + Alt + M</text>
+  <text x="157" y="340" font-size="18" text-anchor="middle" fill="#EAF8F5">Display switch</text>
+  <rect x="269" y="287" width="194" height="72" rx="11" fill="#14283A" stroke="#A9A3FF" stroke-width="1.5"/>
+  <text x="366" y="313" font-size="17" font-weight="650" text-anchor="middle" fill="#A9A3FF">Ctrl + Alt + E</text>
+  <text x="366" y="340" font-size="18" text-anchor="middle" fill="#EAF8F5">Eco monitor</text>
+  <rect x="478" y="287" width="194" height="72" rx="11" fill="#14283A" stroke="#F1B85B" stroke-width="1.5"/>
+  <text x="575" y="313" font-size="17" font-weight="650" text-anchor="middle" fill="#F1B85B">Ctrl + Alt + U</text>
+  <text x="575" y="340" font-size="18" text-anchor="middle" fill="#EAF8F5">Ultra Eco RAM</text>
   <g transform="translate(737 62)">
     <rect x="0" y="0" width="390" height="253" rx="18" fill="#0B1622" stroke="#AFC5C7" stroke-width="5"/>
     <rect x="18" y="18" width="354" height="217" rx="8" fill="#14283A"/>

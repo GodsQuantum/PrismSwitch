@@ -143,6 +143,49 @@ def transform(text, boot, normal=NORMAL, mode="refresh", verify=verified_image):
     return out.rstrip("\n") + suffix
 
 
+def monitor_body(text):
+    _, _, b, e = unique_entry(entries(text), MONITOR)
+    body = text[b:e]
+    if MARK not in body:
+        raise ValueError("unmanaged monitor boot entry")
+    return (field(body, "protocol"), field(body, "path"),
+            fields(body, "module_path"), field(body, "cmdline"))
+
+
+def qualified_menu(text, boot, verify=verified_image):
+    """Match the managed monitor to exactly one verified native entry."""
+    monitor = monitor_body(text)
+    if monitor[0] != "linux":
+        raise ValueError("unqualified monitor protocol")
+    defaults = list(DEFAULT.finditer(text))
+    if len(defaults) != 1:
+        raise ValueError("ambiguous default entry")
+    default = defaults[0].group(1).strip()
+    hits = []
+    for name, _, b, e in entries(text):
+        if name in (MONITOR, OLD, RAM_TRIAL):
+            continue
+        block = text[b:e]
+        if (fields(block, "path") != [monitor[1]]
+                or fields(block, "module_path") != monitor[2]):
+            continue
+        try:
+            # Snapshot entries commonly share kernel and initrd paths.
+            # Compare the native arguments before hashing large images.
+            if default not in (name, MONITOR) or monitor_cmdline(block) != monitor[3]:
+                continue
+            expected = transform(text, boot, normal=name, verify=verify)
+            if monitor_body(expected) == monitor:
+                hits.append(name)
+        except (ValueError, OSError):
+            continue
+    if len(hits) != 1:
+        raise ValueError("cannot identify the qualified native boot entry")
+    if default not in (hits[0], MONITOR):
+        raise ValueError("unmanaged default entry")
+    return hits[0], default == MONITOR
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=Path("/boot/limine.conf"))

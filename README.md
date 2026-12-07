@@ -6,7 +6,7 @@
 <p align="center"><a href="README.md">English</a> · <a href="docs/README.fr.md">Français</a> · <a href="docs/README.zh-CN.md">简体中文</a></p>
 <p align="center">
   <a href="https://github.com/GodsQuantum/PrismSwitch/actions/workflows/ci.yml"><img alt="Linux checks" src="https://github.com/GodsQuantum/PrismSwitch/actions/workflows/ci.yml/badge.svg"></a>
-  <img alt="Preview" src="https://img.shields.io/badge/status-0.5.1%20preview-14283A">
+  <img alt="Preview" src="https://img.shields.io/badge/status-0.5.2%20preview-14283A">
   <img alt="Linux x86-64" src="https://img.shields.io/badge/platform-Linux%20x86--64-58D6C5">
   <a href="LICENSE"><img alt="GPL-2.0" src="https://img.shields.io/badge/license-GPL--2.0-0B1622"></a>
 </p>
@@ -16,7 +16,7 @@
 Switch the physical display input, not a remote desktop stream. PrismSwitch builds on Florian Echtler's SMC reverse engineering and the original Linux SMC utility.
 
 - Normal switching between the iMac's own GPU and an external Mini DisplayPort source.
-- Customizable keyboard shortcuts with **keyd**. M/E can work at the login screen; U requires an unlocked local desktop.
+- Customizable keyboard shortcuts with **keyd**, including at the lock screen and login screen on qualified systems.
 - Multiple reversible power profiles: CPU cap, turbo control, optional local user-service pausing and optional internal DPMS blanking.
 - Graphical settings and terminal setup wizard; SSH recovery, serialized SMC access, readback and rollback.
 - Native Rust controller and original small C SMC helper. Python/Tk is optional for the settings GUI; boot-management tools use Python 3.
@@ -33,7 +33,7 @@ Switch the physical display input, not a remote desktop stream. PrismSwitch buil
 
 Linux x86-64, systemd, applesmc key-index sysfs ABI, Rust 1.85+ (build only), GCC and a compatible native DP source/cable are required. The optional DPMS integration targets KDE Wayland or X11 with the corresponding tools. Keep SSH access available for recovery. Do not assume hardware compatibility merely because an iMac has a Mini DisplayPort-shaped connector.
 
-**0.5.1 development preview:** hardware routing and RAM v10 boot/handoff have been qualified on a reference iMac11,1. The updated controller and Python tests pass on Debian 13, Fedora 43 and Arch Linux; this is not a full native boot certification for every distribution. Physical Power-button use and wall-power measurements remain separate validation gates. See [Instant Monitor and the qualification matrix](docs/INSTANT_MONITOR.md).
+**0.5.2 development preview:** hardware routing and RAM boot/handoff have been qualified on a reference iMac11,1. The updated controller and Python tests pass on Debian 13, Fedora 43 and Arch Linux; this is not a full native boot certification for every distribution. Physical Power-button use and wall-power measurements remain separate validation gates. See [Instant Monitor and the qualification matrix](docs/INSTANT_MONITOR.md).
 
 ## Install
 
@@ -59,6 +59,10 @@ Open **PrismSwitch Settings** from your application menu, or run `prismswitch-se
 
 *Actual application screenshot with a synthetic demonstration configuration; no device settings were changed.*
 
+- **Power off:** normal Linux startup; the Ultra Eco shortcut is unavailable.
+- **Power on, RAM off:** display the external source using minimal Linux on disk; press Power again to open Linux without rebooting.
+- **Both on:** after a clean shutdown, start the monitor from RAM; the installed disk is unmounted during monitor use; press Power again to open Linux. U restarts directly into this mode, even when locked. If RAM is unavailable, the current disk monitor remains the fallback.
+
 Change or disable each keyboard shortcut, including custom profiles. On an already qualified Limine installation, choose whether the Power-button monitor workflow is the default boot and whether clean Linux shutdown should prefer Ultra Eco RAM. Turning the workflow off restores the normal Linux boot while retaining manual recovery entries. Changes apply on the next boot; saving does not restart the computer. The GUI cannot install an unqualified boot integration. The terminal wizard remains available.
 
 ## Default shortcuts
@@ -67,9 +71,9 @@ Change or disable each keyboard shortcut, including custom profiles. On an alrea
 |---|---|
 | Ctrl+Alt+M | Normal display toggle; restore any active power profile first. |
 | Ctrl+Alt+E | Activate the external eco profile; press again to return to internal and restore settings. |
-| Ctrl+Alt+U | Request the desktop's native restart confirmation for qualified Ultra Eco RAM boot. |
+| Ctrl+Alt+U | Restart directly into qualified Ultra Eco RAM; no confirmation. |
 
-Eco keeps the installed OS and open applications running. Ultra Eco RAM is a separate boot, not a stronger live profile: save work and restart normally. On a qualified system the clean-shutdown hook selects the RAM entry for the next boot. The default U action is `ultra-eco`. It refuses to restart or change firmware if the RAM backend is not qualified. All three default bindings can be customized or disabled; upgrades preserve those choices. The native Plasma/GNOME dialog requires an unlocked local session and the internal display. Other desktops can use their normal restart menu. In Instant Monitor, use the iMac's Power button to request the installed desktop. The ordinary M/E bindings are intended for the running desktop, not the RAM appliance. See the [qualification matrix](docs/INSTANT_MONITOR.md).
+Eco keeps the installed OS and open applications running. Ultra Eco RAM is a separate boot, not a stronger live profile: save work and restart normally. On a qualified system the clean-shutdown hook selects the RAM entry for the next boot. The default U action is `ultra-eco`. It refuses to restart or change firmware if the RAM backend is not qualified. All three default bindings can be customized or disabled; upgrades preserve those choices. U requests a clean hardware restart directly through systemd-logind, even with the screen locked or at the login screen. It does not unlock the session or ask for confirmation, and it honors shutdown inhibitors. Save work beforehand: a clean restart is not a guarantee that every unsaved document will be preserved. No KDE/GNOME dependency. In Instant Monitor, use the iMac's Power button to request the installed desktop. The ordinary M/E bindings are intended for the running desktop, not the RAM appliance. See the [qualification matrix](docs/INSTANT_MONITOR.md).
 
 Create additional named profiles and choose their shortcuts in the wizard. CPU range percentage is relative to the original allowed range: 0 is the minimum, 100 retains the current cap. Power settings are stored temporarily under /run and restored on exit. Only explicitly selected non-root user services can be paused. System sleep is inhibited while a profile is active. Actual energy use depends on hardware.
 
@@ -84,7 +88,7 @@ See [example configuration](assets/config.example.json) and [technical guide](do
 | prismswitch status | Read SMC routing request and controller profile |
 | prismswitch kick | Re-train by switching off, waiting three seconds, switching on |
 | prismswitch restore | Restore power settings without changing input |
-| prismswitch ultra-eco | Request native confirmation of a qualified RAM restart |
+| prismswitch ultra-eco | Restart directly into qualified RAM (honors inhibitors) |
 | prismswitch configure | Interactive setup |
 | prismswitch hotkeys-install | Apply validated saved keyd bindings |
 | prismswitch validate | Validate configuration |

@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="400" viewBox="0 0 1200 400" xml:lang="zh-CN" font-family="system-ui, Noto Sans CJK SC, sans-serif" role="img" aria-labelledby="title desc">
+  <title id="title">PrismSwitch</title>
+  <desc id="desc">三个可自定义的快捷键；Ultra Eco 直接重启。</desc>
+  <defs>
+    <linearGradient id="back" x2="1" y2="1">
+      <stop stop-color="#0B1622"/><stop offset="1" stop-color="#14283A"/>
+    </linearGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40" fill="none" stroke="#AFC5C7" stroke-opacity=".045"/></pattern>
+  </defs>
+  <rect width="1200" height="400" rx="28" fill="url(#back)"/>
+  <rect width="1200" height="400" rx="28" fill="url(#grid)"/>
+  <rect x="56" y="46" width="370" height="33" rx="16" fill="#223D4B"/>
+  <text x="74" y="68" font-size="15" font-weight="650" fill="#58D6C5">LINUX 显示工具</text>
+  <text x="56" y="163" font-size="79" letter-spacing="-3" font-weight="750" fill="#EAF8F5">Prism<tspan fill="#58D6C5">Switch</tspan></text>
+  <text x="60" y="211" font-size="31" font-weight="600" fill="#EAF8F5">双输入，一块屏幕。</text>
+  <text x="60" y="252" font-size="22" fill="#AFC5C7">让 iMac 成为 DisplayPort 显示器。</text>
+  <rect x="60" y="287" width="194" height="72" rx="11" fill="#14283A" stroke="#58D6C5" stroke-width="1.5"/>
+  <text x="157" y="313" font-size="17" font-weight="650" text-anchor="middle" fill="#58D6C5">Ctrl + Alt + M</text>
+  <text x="157" y="340" font-size="18" text-anchor="middle" fill="#EAF8F5">切换输入</text>
+  <rect x="269" y="287" width="194" height="72" rx="11" fill="#14283A" stroke="#A9A3FF" stroke-width="1.5"/>
+  <text x="366" y="313" font-size="17" font-weight="650" text-anchor="middle" fill="#A9A3FF">Ctrl + Alt + E</text>
+  <text x="366" y="340" font-size="18" text-anchor="middle" fill="#EAF8F5">节能显示器</text>
+  <rect x="478" y="287" width="194" height="72" rx="11" fill="#14283A" stroke="#F1B85B" stroke-width="1.5"/>
+  <text x="575" y="313" font-size="17" font-weight="650" text-anchor="middle" fill="#F1B85B">Ctrl + Alt + U</text>
+  <text x="575" y="340" font-size="18" text-anchor="middle" fill="#EAF8F5">Ultra Eco RAM</text>
+  <g transform="translate(737 62)">
+    <rect x="0" y="0" width="390" height="253" rx="18" fill="#0B1622" stroke="#AFC5C7" stroke-width="5"/>
+    <rect x="18" y="18" width="354" height="217" rx="8" fill="#14283A"/>
+    <path d="M28 69H112L195 126" stroke="#58D6C5" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    <path d="M28 183H112L195 126" stroke="#A9A3FF" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    <path d="M195 126H354" stroke="#EAF8F5" stroke-width="16" stroke-linecap="round" fill="none"/>
+    <path d="M195 89L232 126 195 163 158 126Z" fill="#58D6C5" stroke="#0B1622" stroke-width="5"/>
+    <path d="M195 253V282M155 282H235" stroke="#AFC5C7" stroke-width="8" stroke-linecap="round"/>
+  </g>
+</svg>

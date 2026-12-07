@@ -9,6 +9,9 @@ Type=oneshot
 RemainAfterExit=yes
 EnvironmentFile=/etc/prismswitch/ram-next.conf
 ExecStart=/usr/bin/true
+# Backend interface for the controller: reload validates, never sets EFI.
+ExecReload=/usr/bin/flock -w 10 /run/lock/boot-partition.lock /usr/bin/python3 -B /usr/local/libexec/prismswitch/prismswitch-ram-trial.py --preflight --image ${RAM_IMAGE} --sha256 ${RAM_SHA256}
+TimeoutStartSec=45s
 ExecStop=/usr/bin/flock -w 10 /run/lock/boot-partition.lock /usr/bin/python3 -B /usr/local/libexec/prismswitch/prismswitch-ram-trial.py --arm-next --image ${RAM_IMAGE} --sha256 ${RAM_SHA256}
 TimeoutStopSec=45s
 [Install]

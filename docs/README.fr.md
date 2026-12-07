@@ -1,4 +1,4 @@
-<p align="center"><img src="../assets/branding/banner.svg" width="100%" alt="PrismSwitch"></p>
+<p align="center"><img src="../assets/branding/banner.fr.svg" width="100%" alt="PrismSwitch"></p>
 
 <h1 align="center">PrismSwitch</h1>
 <p align="center"><strong>Deux entrées. Un écran.</strong><br>Redonnez une seconde vie à un iMac compatible comme moniteur DisplayPort sous Linux.</p>
@@ -7,7 +7,7 @@
 ## Fonctionnalités
 
 - Basculement matériel entre la carte graphique interne et une source Mini DisplayPort externe, sans streaming.
-- Raccourcis personnalisables grâce à keyd ; M/E utilisables à l’écran de connexion, U nécessite un bureau local déverrouillé.
+- Raccourcis personnalisables grâce à keyd, y compris sur l’écran verrouillé ou de connexion des systèmes qualifiés.
 - Profils d'économie réversibles : plafond CPU, turbo, pause de services utilisateur choisis, extinction DPMS interne optionnelle.
 - Réglages graphiques et assistant en terminal, récupération SSH, accès SMC sérialisés et restauration des paramètres.
 - Contrôleur Rust natif et petit helper C SMC amont. Python/Tk est facultatif pour l’interface ; les outils de démarrage utilisent Python 3.
@@ -24,7 +24,7 @@
 
 Linux x86-64, systemd, applesmc et son ABI d'indexation SMC, Rust 1.85+ (compilation uniquement), GCC et une source DisplayPort native compatible. DPMS : KDE Wayland avec kscreen-doctor ou X11 avec xset. Gardez un accès SSH pour la récupération. La forme Mini DisplayPort du connecteur ne garantit pas la compatibilité.
 
-**Version de développement 0.5.1 :** le routage matériel et le démarrage/retour RAM v10 ont été qualifiés sur un iMac11,1 de référence. Les tests du nouveau contrôleur et des outils Python passent sur Debian 13, Fedora 43 et Arch Linux ; cela ne certifie pas tous les démarrages natifs. L'appui physique Power et les mesures électriques restent à confirmer. Voir [Instant Monitor et la matrice de qualification](INSTANT_MONITOR.md).
+**Version de développement 0.5.2 :** le routage matériel et le démarrage/retour RAM ont été qualifiés sur un iMac11,1 de référence. Les tests du nouveau contrôleur et des outils Python passent sur Debian 13, Fedora 43 et Arch Linux ; cela ne certifie pas tous les démarrages natifs. L'appui physique Power et les mesures électriques restent à confirmer. Voir [Instant Monitor et la matrice de qualification](INSTANT_MONITOR.md).
 
 ## Installation
 
@@ -45,9 +45,13 @@ Pour éviter d'installer Rust sur l'iMac, télécharger l'artefact **prismswitch
 
 Ouvrir **Réglages PrismSwitch** dans le menu des applications, ou lancer `prismswitch-settings` sans sudo. L'interface facultative nécessite Python 3 avec Tkinter (`python3-tk` sous Debian/Ubuntu, `python3-tkinter` sous Fedora, `tk` sous Arch), pkexec et un agent d'autorisation graphique. Les réglages privilégiés nécessitent une authentification administrateur. Keyd est nécessaire pour les raccourcis globaux.
 
-![Réglages PrismSwitch : raccourcis et démarrage](settings-screenshot.png)
+![Réglages PrismSwitch : raccourcis et démarrage](settings-screenshot.fr.png)
 
 *Capture réelle de l'application avec une configuration de démonstration ; aucun réglage matériel n'a été changé.*
+
+- **Power décoché :** démarrage Linux normal ; le raccourci Ultra Eco est indisponible.
+- **Power coché, RAM décoché :** affichage externe avec Linux minimal sur disque ; un nouvel appui sur Power ouvre le bureau sans redémarrer.
+- **Deux cases cochées :** après un arrêt propre, démarrage du moniteur en RAM ; le disque Linux reste démonté pendant l’utilisation en moniteur ; un nouvel appui sur Power ouvre Linux. U redémarre directement dans ce mode, même verrouillé. Si RAM est indisponible, le moniteur actuel sur disque reste le mode de secours.
 
 Modifier ou désactiver chaque raccourci, y compris les profils personnalisés. Sur une installation Limine déjà qualifiée, choisir le parcours moniteur par défaut avec le bouton Power et la préférence Ultra Eco RAM après arrêt Linux propre. Désactiver ce parcours rétablit le démarrage Linux normal et conserve les entrées de récupération manuelles. Les réglages de démarrage s'appliquent au prochain boot ; enregistrer ne redémarre pas la machine. L'interface n'installe pas de backend de démarrage non qualifié. L'assistant en terminal reste disponible.
 
@@ -57,9 +61,9 @@ Modifier ou désactiver chaque raccourci, y compris les profils personnalisés. 
 |---|---|
 | Ctrl+Alt+M | Basculement normal, restauration préalable de tout profil éco. |
 | Ctrl+Alt+E | Mode externe éco ; deuxième appui : retour interne et restauration. |
-| Ctrl+Alt+U | Demander la confirmation native de redémarrage vers Ultra Eco RAM qualifié. |
+| Ctrl+Alt+U | Redémarrer directement vers Ultra Eco RAM qualifié, sans confirmation. |
 
-Eco conserve le système installé et les applications ouvertes. Ultra Eco RAM est un démarrage distinct, pas un profil actif plus poussé : enregistrer le travail puis redémarrer normalement. Sur un système qualifié, le hook d'arrêt propre sélectionne l'entrée RAM au prochain boot. L’action U par défaut est `ultra-eco` ; elle refuse de redémarrer ou de modifier le firmware si le backend RAM n’est pas qualifié. Les trois raccourcis sont personnalisables et désactivables ; les mises à jour préservent les choix enregistrés. Le dialogue natif Plasma/GNOME exige une session locale déverrouillée et l'écran interne. Les autres bureaux peuvent utiliser leur menu de redémarrage habituel. En Instant Monitor, le bouton Power de l'iMac demande le retour au bureau installé. Les raccourcis M/E concernent le bureau en cours, pas l'appliance RAM. Voir la [matrice de qualification](INSTANT_MONITOR.md).
+Eco conserve le système installé et les applications ouvertes. Ultra Eco RAM est un démarrage distinct, pas un profil actif plus poussé : enregistrer le travail puis redémarrer normalement. Sur un système qualifié, le hook d'arrêt propre sélectionne l'entrée RAM au prochain boot. L’action U par défaut est `ultra-eco` ; elle refuse de redémarrer ou de modifier le firmware si le backend RAM n’est pas qualifié. Les trois raccourcis sont personnalisables et désactivables ; les mises à jour préservent les choix enregistrés. U déclenche un redémarrage propre via systemd-logind, même sur l’écran verrouillé ou de connexion, sans déverrouillage ni confirmation. Les inhibiteurs de redémarrage sont respectés. Enregistrer le travail auparavant : un redémarrage propre ne garantit pas la conservation de tous les documents non enregistrés. Aucun besoin de KDE/GNOME. En Instant Monitor, le bouton Power de l'iMac demande le retour au bureau installé. Les raccourcis M/E concernent le bureau en cours, pas l'appliance RAM. Voir la [matrice de qualification](INSTANT_MONITOR.md).
 
 Les touches doivent parvenir au clavier de **l'iMac**, pas à celui de la source externe. L'assistant permet d'ajouter des profils et de choisir leurs raccourcis. Le pourcentage CPU exprime la plage de fréquence d'origine : 0 = minimum, 100 = plafond initial. L'état est temporairement conservé dans /run. Seuls les services d'un utilisateur non-root explicitement sélectionnés sont arrêtés. Le sommeil complet est inhibé pendant un profil.
 
@@ -74,7 +78,7 @@ Voir [l'exemple de configuration](../assets/config.example.json) et le [guide te
 | prismswitch status | Lire la demande de routage et le profil |
 | prismswitch kick | Réinitialiser la liaison par off / 3 s / on |
 | prismswitch restore | Restaurer l'énergie sans changer l'entrée |
-| prismswitch ultra-eco | Demander la confirmation native de redémarrage RAM qualifié |
+| prismswitch ultra-eco | Redémarrer directement vers RAM qualifié (respect des inhibiteurs) |
 | prismswitch configure | Assistant interactif |
 | prismswitch hotkeys-install | Appliquer les raccourcis enregistrés et validés |
 | prismswitch validate | Valider la configuration |

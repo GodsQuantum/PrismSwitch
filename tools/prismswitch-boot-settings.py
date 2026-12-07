@@ -74,47 +74,8 @@ def select_default(text, entry):
     return limine.DEFAULT.sub(lambda _: "default_entry: " + entry, text, count=1)
 
 
-def monitor_body(text):
-    _, _, b, e = limine.unique_entry(limine.entries(text), limine.MONITOR)
-    body = text[b:e]
-    if limine.MARK not in body:
-        raise ValueError("unmanaged monitor boot entry")
-    return (limine.field(body, "protocol"), limine.field(body, "path"),
-            limine.fields(body, "module_path"), limine.field(body, "cmdline"))
-
-
-def qualified_menu(text, boot, verify=limine.verified_image):
-    """Match the managed monitor to exactly one verified native entry."""
-    monitor = monitor_body(text)
-    if monitor[0] != "linux":
-        raise ValueError("unqualified monitor protocol")
-    defaults = list(limine.DEFAULT.finditer(text))
-    if len(defaults) != 1:
-        raise ValueError("ambiguous default entry")
-    default = defaults[0].group(1).strip()
-    hits = []
-    for name, _, b, e in limine.entries(text):
-        if name in (limine.MONITOR, limine.OLD, limine.RAM_TRIAL):
-            continue
-        block = text[b:e]
-        if (limine.fields(block, "path") != [monitor[1]]
-                or limine.fields(block, "module_path") != monitor[2]):
-            continue
-        try:
-            # Snapshot entries commonly share kernel and initrd paths.
-            # Compare the native arguments before hashing large images.
-            if default not in (name, limine.MONITOR) or limine.monitor_cmdline(block) != monitor[3]:
-                continue
-            expected = limine.transform(text, boot, normal=name, verify=verify)
-            if monitor_body(expected) == monitor:
-                hits.append(name)
-        except (ValueError, OSError):
-            continue
-    if len(hits) != 1:
-        raise ValueError("cannot identify the qualified native boot entry")
-    if default not in (hits[0], limine.MONITOR):
-        raise ValueError("unmanaged default entry")
-    return hits[0], default == limine.MONITOR
+monitor_body = limine.monitor_body
+qualified_menu = limine.qualified_menu
 
 
 def parse_plan(text):

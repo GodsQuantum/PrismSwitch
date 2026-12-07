@@ -71,19 +71,45 @@ class Trial(unittest.TestCase):
         cfg = self.boot / "limine.conf"
         t = m.transform(base, self.boot, self.image, self.digest, auto=True)
         cfg.write_text(t)
-        self.assertEqual(t, m.check_next(cfg, self.image, self.digest))
+        self.assertEqual(t, m.check_next(cfg, self.image, self.digest, normal_entry=m.limine.NORMAL))
         # Snapshot-aware menu writers insert a blank line after an entry.
         # The exact verified boot arguments remain unchanged.
         formatted = t + "\n"
         cfg.write_text(formatted)
-        self.assertEqual(formatted, m.check_next(cfg, self.image, self.digest))
+        self.assertEqual(formatted, m.check_next(cfg, self.image, self.digest, normal_entry=m.limine.NORMAL))
         cfg.write_text(formatted.replace("prismswitch.ram_auto=1", "prismswitch.ram_auto=0"))
         with self.assertRaises(ValueError):
-            m.check_next(cfg, self.image, self.digest)
+            m.check_next(cfg, self.image, self.digest, normal_entry=m.limine.NORMAL)
         cfg.write_text(t)
         kernel.write_bytes(b"updated kernel")
         with self.assertRaises(ValueError):
-            m.check_next(cfg, self.image, self.digest)
+            m.check_next(cfg, self.image, self.digest, normal_entry=m.limine.NORMAL)
+    def test_automatic_native_entry_discovery_across_distributions(self):
+        for name in ("Arch", "Debian", "Ubuntu", "Fedora", "openSUSE"):
+            kernel = self.boot / "kernel"
+            initrd = self.boot / "initrd"
+            kernel.write_bytes(b"kernel")
+            initrd.write_bytes(b"initrd")
+            native = BASE.split("/PrismSwitch Instant Monitor\n")[0]
+            native = native.replace("default_entry: PrismSwitch Instant Monitor", "default_entry: " + name + "/linux")
+            native = native.replace("CachyOS", name).replace("linux-cachyos", "linux")
+            native = native.replace("boot():/kernel", "boot():/kernel#" + hashlib.blake2b(b"kernel").hexdigest())
+            native = native.replace("boot():/initrd", "boot():/initrd#" + hashlib.blake2b(b"initrd").hexdigest())
+            menu = m.limine.transform(native, self.boot, normal=name+"/linux", mode="enable")
+            text = m.transform(menu, self.boot, self.image, self.digest, auto=True, normal_entry=name+"/linux")
+            cfg = self.boot / "limine.conf"
+            cfg.write_text(text)
+            self.assertEqual(text, m.check_next(cfg, self.image, self.digest))
+            self.assertNotIn(m.FLAG, text)
+            cfg.write_text(text.replace("prismswitch.ram_auto=1", "prismswitch.ram_auto=0"))
+            with self.assertRaises(ValueError):
+                m.check_next(cfg, self.image, self.digest)
+    def test_backend_contract_is_read_only_reload(self):
+        text = (HERE / "prismswitch-ram-next.service").read_text()
+        reload = next(x for x in text.splitlines() if x.startswith("ExecReload="))
+        self.assertIn("--preflight", reload)
+        self.assertIn("boot-partition.lock", reload)
+        self.assertNotIn("--arm-next", reload)
     def test_refuses_bad_default_hash_and_unmanaged_entry(self):
         for text in (BASE.replace("default_entry: PrismSwitch Instant Monitor", "default_entry: CachyOS/linux-cachyos"),
                      BASE.replace("remember_last_entry: no", "remember_last_entry: yes"),

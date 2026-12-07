@@ -21,14 +21,14 @@ TEXT = {
         "preview": "DEMONSTRATION", "keyboard": "Keyboard shortcuts", "enabled": "Enabled",
         "shortcut": "Shortcut", "toggle": "Display switch", "toggle_desc": "Switch internal / external input",
         "eco": "Eco monitor", "eco_desc": "Live power profile; apps stay open",
-        "ultra-eco": "Ultra Eco RAM", "ultra-eco_desc": "Ask for a normal desktop restart",
+        "ultra-eco": "Ultra Eco RAM", "ultra-eco_desc": "Restart directly into RAM; no confirmation",
         "profile": "Custom profile", "apply_keys": "Apply shortcuts", "power": "Power button & startup",
-        "power_title": "Power-button monitor workflow",
-        "power_desc": "Start as a monitor; a second Power press opens Linux.",
-        "ram_title": "Prefer Ultra Eco RAM",
-        "ram_desc": "After a clean Linux shutdown; keep the disk fallback.",
+        "power_title": "Start as a monitor with Power",
+        "power_desc": "On: show the external DisplayPort source at startup. Off: start the normal Linux desktop.",
+        "ram_title": "Use Ultra Eco RAM when starting as a monitor",
+        "ram_desc": "On: after a clean shutdown, use RAM; the Linux disk stays unmounted while acting as a monitor. Off: use minimal Linux on disk, without the desktop.",
         "unlock": "Unlock startup settings", "apply_boot": "Apply startup settings",
-        "native": "Turning off the Power workflow restores the normal Linux boot. Manual recovery entries remain available.",
+        "native": "Settings apply at the next boot. Saving does not reboot the iMac.",
         "restart": "Startup changes take effect at the next boot. Saving does not reboot or switch the display.",
         "demo": "Demo configuration — no hardware or system settings are changed.",
         "loading": "Loading settings…", "saved": "Settings saved.", "busy": "Waiting for authorization or validation…",
@@ -39,20 +39,29 @@ TEXT = {
         "error": "Settings not applied", "no_agent": "Install pkexec and a desktop authorization agent.",
         "profile_desc": "Toggle the named live power profile",
         "reload": "Reload", "ready": "Edit a shortcut or turn it off. Apply each section separately.",
+        "startup_heading": "What will happen after applying",
+        "startup_desktop": "Next startup: normal Linux on the internal screen. Power behaves normally.",
+        "startup_disk": "Next startup: the iMac shows the external source, with minimal Linux on disk. Press Power again to open the Linux desktop without rebooting.",
+        "startup_ram": "Next clean startup: the iMac shows the external source, with a minimal system in RAM. Press Power again to open Linux on disk without rebooting.",
+        "startup_unknown": "Read the startup settings to see what the iMac will do.",
+        "startup_unqualified": "RAM is not currently qualified. The disk monitor is the fallback.",
+        "u_direct": "{chord}: restart directly into Ultra Eco RAM, even when locked. Save your work first.",
+        "u_blocked": "Ultra Eco shortcut is unavailable with this startup configuration.",
+        "u_disabled": "The Ultra Eco keyboard shortcut is disabled.",
     },
     "fr": {
         "title": "Réglages PrismSwitch", "subtitle": "Raccourcis clavier et démarrage de l’iMac",
         "preview": "DÉMONSTRATION", "keyboard": "Raccourcis clavier", "enabled": "Actif",
         "shortcut": "Raccourci", "toggle": "Basculement écran", "toggle_desc": "Alterner entre entrée interne et externe",
         "eco": "Moniteur Eco", "eco_desc": "Profil actif ; les applications restent ouvertes",
-        "ultra-eco": "Ultra Eco RAM", "ultra-eco_desc": "Demander un redémarrage normal du bureau",
+        "ultra-eco": "Ultra Eco RAM", "ultra-eco_desc": "Redémarrage direct en RAM, sans confirmation",
         "profile": "Profil personnalisé", "apply_keys": "Appliquer les raccourcis", "power": "Bouton Power et démarrage",
-        "power_title": "Parcours moniteur avec Power",
-        "power_desc": "Démarrer en moniteur ; un second appui Power ouvre Linux.",
-        "ram_title": "Privilégier Ultra Eco RAM",
-        "ram_desc": "Après un arrêt Linux propre ; conserver le secours disque.",
+        "power_title": "Démarrer en moniteur avec Power",
+        "power_desc": "Coché : afficher la source DisplayPort externe au démarrage. Décoché : démarrer le bureau Linux normal.",
+        "ram_title": "Utiliser Ultra Eco RAM pour le mode moniteur",
+        "ram_desc": "Coché : après un arrêt propre, utiliser la RAM ; le disque Linux reste démonté en mode moniteur. Décoché : utiliser Linux minimal sur disque, sans bureau.",
         "unlock": "Déverrouiller les réglages de démarrage", "apply_boot": "Appliquer le démarrage",
-        "native": "Désactiver le parcours Power rétablit le démarrage Linux normal. Les entrées de secours manuelles restent disponibles.",
+        "native": "Les réglages s’appliquent au prochain démarrage. Enregistrer ne redémarre pas l’iMac.",
         "restart": "Les réglages de démarrage s’appliquent au prochain boot. Enregistrer ne redémarre pas la machine.",
         "demo": "Configuration de démonstration — aucune modification du système.",
         "loading": "Chargement…", "saved": "Réglages enregistrés.", "busy": "Autorisation ou validation en cours…",
@@ -63,20 +72,29 @@ TEXT = {
         "error": "Réglages non appliqués", "no_agent": "Installer pkexec et un agent d’autorisation graphique.",
         "profile_desc": "Basculer le profil énergétique nommé",
         "reload": "Recharger", "ready": "Modifier ou désactiver les raccourcis. Appliquer chaque section séparément.",
+        "startup_heading": "Comportement après application",
+        "startup_desktop": "Prochain démarrage : bureau Linux sur l’écran interne. Power fonctionne normalement.",
+        "startup_disk": "Prochain démarrage : l’iMac affiche la source externe, avec Linux minimal sur disque. Un nouvel appui sur Power ouvre le bureau Linux sans redémarrer.",
+        "startup_ram": "Prochain démarrage après arrêt propre : l’iMac affiche la source externe, avec un système minimal en RAM. Un nouvel appui sur Power ouvre Linux sur disque sans redémarrer.",
+        "startup_unknown": "Lire les réglages de démarrage pour connaître le comportement de l’iMac.",
+        "startup_unqualified": "Le mode RAM n’est pas actuellement qualifié. Le mode moniteur sur disque reste disponible.",
+        "u_direct": "{chord} : redémarrage direct en Ultra Eco RAM, même verrouillé. Enregistrer le travail avant.",
+        "u_blocked": "Le raccourci Ultra Eco est indisponible avec ces réglages de démarrage.",
+        "u_disabled": "Le raccourci clavier Ultra Eco est désactivé.",
     },
     "zh": {
         "title": "PrismSwitch 设置", "subtitle": "键盘快捷键与 iMac 启动",
         "preview": "演示", "keyboard": "键盘快捷键", "enabled": "启用",
         "shortcut": "快捷键", "toggle": "显示输入切换", "toggle_desc": "切换内置与外部显示输入",
         "eco": "节能显示器", "eco_desc": "实时节能；保留已打开的应用",
-        "ultra-eco": "Ultra Eco RAM", "ultra-eco_desc": "请求正常的桌面重启确认",
+        "ultra-eco": "Ultra Eco RAM", "ultra-eco_desc": "直接重启进入 RAM，无需确认",
         "profile": "自定义配置", "apply_keys": "应用快捷键", "power": "电源键与启动",
-        "power_title": "电源键显示器模式",
-        "power_desc": "启动为显示器；再次按电源键进入 Linux。",
-        "ram_title": "优先 Ultra Eco RAM",
-        "ram_desc": "正常关机后启用；保留磁盘回退模式。",
+        "power_title": "按电源键启动为显示器",
+        "power_desc": "勾选：开机显示外部 DisplayPort 信号。不勾选：正常启动 Linux 桌面。",
+        "ram_title": "显示器模式使用 Ultra Eco RAM",
+        "ram_desc": "勾选：正常关机后从内存运行显示器模式，使用显示器期间不挂载 Linux 磁盘。不勾选：从磁盘运行最小 Linux，不启动桌面。",
         "unlock": "解锁启动设置", "apply_boot": "应用启动设置",
-        "native": "关闭电源键显示器模式将恢复正常 Linux 启动；手动恢复菜单仍然可用。",
+        "native": "设置在下次启动时生效。保存不会重启 iMac。",
         "restart": "启动设置在下次启动时生效。保存不会重启或切换显示输入。",
         "demo": "演示配置 — 不修改硬件或系统设置。",
         "loading": "正在加载…", "saved": "已保存设置。", "busy": "等待授权或验证…",
@@ -87,6 +105,15 @@ TEXT = {
         "error": "未应用设置", "no_agent": "请安装 pkexec 和桌面授权代理。",
         "profile_desc": "切换指定的实时节能配置",
         "reload": "重新加载", "ready": "修改或关闭快捷键；分别应用各部分。",
+        "startup_heading": "应用设置后的行为",
+        "startup_desktop": "下次启动：内置屏幕显示正常 Linux 桌面。电源键保持正常功能。",
+        "startup_disk": "下次启动：iMac 显示外部画面，磁盘运行最小 Linux。再次按电源键即可打开 Linux 桌面，无需重启。",
+        "startup_ram": "正常关机后启动：iMac 显示外部画面，最小系统在内存运行。再次按电源键即可进入磁盘中的 Linux，无需重启。",
+        "startup_unknown": "读取启动设置以查看 iMac 的启动行为。",
+        "startup_unqualified": "RAM 模式尚未通过验证，将使用磁盘显示器模式。",
+        "u_direct": "{chord}：即使锁屏也会直接重启进入 Ultra Eco RAM。请先保存工作。",
+        "u_blocked": "当前启动设置下，Ultra Eco 快捷键不可用。",
+        "u_disabled": "Ultra Eco 快捷键已禁用。",
     },
 }
 
@@ -119,7 +146,7 @@ class App:
         self.power = tk.BooleanVar(value=False)
         self.ram = tk.BooleanVar(value=False)
         root.title(self.t["title"])
-        root.geometry("900x730")
+        root.geometry("960x850")
         root.minsize(720, 580)
         root.configure(bg="#101d2a")
         root.protocol("WM_DELETE_WINDOW", self.close)
@@ -165,7 +192,7 @@ class App:
             direction = -1 if getattr(e, "num", 0) == 4 or getattr(e, "delta", 0) > 0 else 1
             canvas.yview_scroll(direction, "units")
         for event in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
-            canvas.bind(event, scroll)
+            root.bind(event, scroll)
 
         canvas.bind("<Configure>", lambda e: canvas.itemconfigure(item, width=e.width))
         self.keys_card = self.card(content, self.t["keyboard"])
@@ -178,11 +205,20 @@ class App:
         self.power_check = ttk.Checkbutton(boot_card, text=self.t["power_title"],
                                           variable=self.power, command=self.power_changed)
         self.power_check.pack(anchor="w", pady=(6, 0))
-        self.label(boot_card, self.t["power_desc"], small=True, indent=24)
-        self.ram_check = ttk.Checkbutton(boot_card, text=self.t["ram_title"], variable=self.ram)
+        self.label(boot_card, self.t["power_desc"], small=True, indent=24, wrap=840)
+        self.ram_check = ttk.Checkbutton(boot_card, text=self.t["ram_title"], variable=self.ram, command=self.update_states)
         self.ram_check.pack(anchor="w", pady=(5, 0))
-        self.label(boot_card, self.t["ram_desc"], small=True, indent=24)
-        self.label(boot_card, self.t["native"], small=True, wrap=760)
+        self.label(boot_card, self.t["ram_desc"], small=True, indent=24, wrap=840)
+        preview = tk.Frame(boot_card, bg="#e4f0ef", padx=12, pady=9)
+        preview.pack(fill="x", pady=(8, 4))
+        tk.Label(preview, text=self.t["startup_heading"], bg="#e4f0ef", fg="#12534e",
+                 font=("DejaVu Sans", 10, "bold"), anchor="w").pack(fill="x")
+        self.boot_summary = tk.StringVar()
+        summary = tk.Label(preview, textvariable=self.boot_summary, bg="#e4f0ef", fg="#203d46",
+                           font=("DejaVu Sans", 10), anchor="w", justify="left", wraplength=800)
+        summary.pack(fill="x", pady=(4, 0))
+        preview.bind("<Configure>", lambda e: summary.configure(wraplength=max(120, e.width - 26)))
+        self.label(boot_card, self.t["native"], small=True, wrap=840)
         controls = tk.Frame(boot_card, bg="#f5f8fa")
         controls.pack(fill="x", pady=(8, 0))
         self.unlock = ttk.Button(controls, text=self.t["unlock"], command=self.load_boot)
@@ -190,7 +226,7 @@ class App:
         self.boot_apply = ttk.Button(controls, text=self.t["apply_boot"],
                                      style="Accent.TButton", command=self.save_boot)
         self.boot_apply.pack(side="right")
-        self.label(content, self.t["restart"], small=True, wrap=790, bg="#e8eef1")
+
         footer = tk.Frame(root, bg="#101d2a", padx=24, pady=10)
         footer.pack(fill="x")
         self.status = tk.StringVar(value=self.t["demo"] if demo else self.t["loading"])
@@ -210,9 +246,13 @@ class App:
         return p
 
     def label(self, p, text, small=False, indent=0, wrap=0, bg="#f5f8fa"):
-        tk.Label(p, text=text, bg=bg, fg="#536775", anchor="w", justify="left",
-                 font=("DejaVu Sans", 9 if small else 10), wraplength=wrap).pack(
-                     anchor="w", padx=(indent, 0), pady=(2, 2))
+        widget = tk.Label(p, text=text, bg=bg, fg="#536775", anchor="w", justify="left",
+                          font=("DejaVu Sans", 9 if small else 10), wraplength=wrap)
+        widget.pack(anchor="w", padx=(indent, 0), pady=(2, 2))
+        if wrap:
+            p.bind("<Configure>", lambda e: widget.configure(
+                wraplength=max(100, min(wrap, e.width - indent - 36))), add="+")
+        return widget
 
     def close(self):
         if not self.busy:
@@ -259,6 +299,19 @@ class App:
                                  and (self.boot.get("ram_available", False) or self.ram.get()) else "disabled")
         self.boot_apply.configure(state="normal" if available else "disabled")
         self.unlock.configure(state="disabled" if self.busy or self.demo else "normal")
+        if not self.boot.get("available", False):
+            summary = self.t["startup_unknown"]
+        elif not self.power.get():
+            summary = self.t["startup_desktop"] + "\n" + self.t["u_blocked"]
+        elif not self.ram.get():
+            summary = self.t["startup_disk"] + "\n" + self.t["u_blocked"]
+        elif not self.boot.get("ram_available", False):
+            summary = self.t["startup_unqualified"] + "\n" + self.t["u_blocked"]
+        else:
+            chord = self.original.get("shortcuts", {}).get("ultra-eco")
+            hint = self.t["u_direct"].format(chord=chord) if chord else self.t["u_disabled"]
+            summary = self.t["startup_ram"] + "\n" + hint
+        self.boot_summary.set(summary)
 
     def power_changed(self):
         if not self.power.get():
@@ -348,7 +401,12 @@ def self_test(app):
     app.bindings["eco"][1].set("Ctrl+Shift+F8")
     app.save_keys()
     assert app.original["shortcuts"] == {"eco": "Ctrl+Shift+F8", "ultra-eco": "Ctrl+Alt+U"}
+    assert app.t["startup_ram"] in app.boot_summary.get()
+    app.ram_check.invoke()
+    assert app.t["startup_disk"] in app.boot_summary.get()
+    app.ram_check.invoke()
     app.power_check.invoke()
+    assert app.t["startup_desktop"] in app.boot_summary.get()
     assert not app.ram.get()
     app.save_boot()
     assert app.boot["power"] is False and app.boot["ram"] is False

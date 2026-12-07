@@ -25,7 +25,7 @@ const LOCK: &str = "/run/lock/prismswitch.lock";
 const KEYD: &str = "/etc/keyd/prismswitch.conf";
 
 fn usage() {
-    println!("PrismSwitch {} — Two inputs. One screen.\nUsage: prismswitch <status|on|off|toggle|kick|profile NAME|restore|configure [--no-hotkeys]|hotkeys-install [--if-safe]|validate|keyd-config|audio-sync|watch-mode|instant-probe|instant-smc|instant-pm-plan|instant-replay|instant-input-test ACPI_ID KEY_CODE [ACPI_ID...]|instant-inhibitor-test|instant-ram-plan|instant-device-wait PATH SECONDS|instant-thermal-check|instant-ram-handoff|ultra-eco|settings-read|settings-apply-shortcuts|instant-monitor|instant-cleanup|instant-recover|instant-computer>\nUse sudo for hardware, configuration and power actions.",env!("CARGO_PKG_VERSION"));
+    println!("PrismSwitch {} — Two inputs. One screen.\nUsage: prismswitch <status|on|off|toggle|kick|profile NAME|restore|configure [--no-hotkeys]|hotkeys-install [--if-safe]|validate|keyd-config|audio-sync|watch-mode|instant-probe|instant-smc|instant-pm-plan|instant-replay|instant-input-test ACPI_ID KEY_CODE [ACPI_ID...]|instant-inhibitor-test|instant-ram-plan|instant-device-wait PATH SECONDS|instant-thermal-check|instant-ram-handoff|ultra-eco|ultra-eco-check|settings-read|settings-apply-shortcuts|instant-monitor|instant-cleanup|instant-recover|instant-computer>\nUse sudo for hardware, configuration and power actions.",env!("CARGO_PKG_VERSION"));
 }
 fn root_required() -> Result<()> {
     ensure!(root(), "run this command with sudo");
@@ -257,7 +257,8 @@ fn run() -> Result<()> {
         ["instant-device-wait", device, seconds] => {
             return os::udev_wait_initialized(device, seconds.parse()?)
         }
-        ["ultra-eco"] => return ultra::request(Path::new(CONFIG)),
+        ["ultra-eco"] => return ultra::request(Path::new(CONFIG), false),
+        ["ultra-eco-check"] => return ultra::request(Path::new(CONFIG), true),
         ["settings-read"] => return settings::read(Path::new(CONFIG)),
         ["settings-apply-shortcuts"] => {
             root_required()?;

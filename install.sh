@@ -62,6 +62,24 @@ install -D -o root -g root -m 644 tools/prismswitch-thermal-check.service /usr/l
 for tool in prismswitch-limine-refresh.py prismswitch-ram-trial.py prismswitch-boot-settings.py; do
     install -D -o root -g root -m 755 "tools/$tool" "/usr/local/libexec/prismswitch/$tool"
 done
+# Upgrade a previously qualified, unmodified Limine backend in place.
+# A fresh install still does not enroll a boot integration. Other backend
+# implementations and local overrides are not overwritten.
+unit=$(systemctl show -p FragmentPath --value prismswitch-ram-next.service 2>/dev/null || :)
+case "$unit" in
+    /etc/systemd/system/prismswitch-ram-next.service|/usr/local/lib/systemd/system/prismswitch-ram-next.service|/usr/lib/systemd/system/prismswitch-ram-next.service|/lib/systemd/system/prismswitch-ram-next.service)
+        if [ -f "$unit" ] && [ ! -L "$unit" ]; then
+            digest=$(sha256sum "$unit")
+            # Exact shipped pre-0.5.2 unit (no read-only reload action).
+            if [ "${digest%% *}" = 656a17cd7c1a49ce7fe636de9d6adb6fbad3441839f2447e2c546b3d2da1d8f3 ]; then
+                install -o root -g root -m 644 tools/prismswitch-ram-next.service "$unit.new"
+                mv "$unit.new" "$unit"
+                systemctl daemon-reload
+                echo "Updated qualified RAM preflight integration (no restart or boot enrollment)"
+            fi
+        fi
+        ;;
+esac
 install -D -o root -g root -m 755 tools/prismswitch-camera-lease /usr/local/libexec/prismswitch/camera-lease
 install -D -o root -g root -m 755 tools/prismswitch-pair-source /usr/local/bin/prismswitch-pair-source
 for tool in prismswitch-source prismswitch-share prismswitch-dp-audio; do

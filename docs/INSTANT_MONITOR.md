@@ -11,7 +11,7 @@ Development preview. The normal installer provides the controller, default M/E/U
 | Instant Monitor | Disk boot, minimal systemd target | Start as a monitor without starting the graphical desktop. A subsequent short Power press requests the installed desktop. |
 | Ultra Eco RAM | Separate qualified RAM appliance | Minimal monitor system; hand off to the installed Linux root in the same boot. A desktop restart is needed to enter RAM mode from the full desktop. |
 
-The default U shortcut (customizable or disableable) requests the native Plasma/GNOME restart confirmation from an unlocked local session on the internal display. It does not reboot directly as root. The verified clean-shutdown hook chooses the qualified RAM boot for the next start. Other desktops can use their normal restart menu. Save work before restarting. M/E are live desktop controls, not RAM appliance shortcuts.
+The default U shortcut (customizable or disableable) requests a clean hardware restart through systemd-logind, including from the lock screen or greeter. No confirmation, session unlock or desktop-specific dependency. It honors shutdown inhibitors even for root (RebootWithFlags, flag 1). The active RAM boot backend must pass its read-only preflight (the systemd unit reload contract); the clean-shutdown hook then selects the qualified entry. No backend, incompatible logind, conflicting EFI selection or failed preflight means no restart. Save work before pressing U. M/E are live desktop controls, not RAM appliance shortcuts. The RAM appliance briefly reads the installed disk during startup to provision local configuration, then unmounts it during monitor use. It mounts the installed system again when Power requests the desktop.
 
 ## Settings
 
@@ -25,7 +25,7 @@ On a previously qualified Limine installation, the startup page manages the defa
 
 | Environment | Evidence and scope |
 |---|---|
-| iMac11,1 with CachyOS, Btrfs, Limine | Reference v10 RAM appliance: actual RAM boot, clean-reboot selection, same-boot handoff to installed graphical Linux, SSH and peripheral service checks. CPU cap and no SSD I/O during the observation window verified. |
+| iMac11,1 with CachyOS, Btrfs, Limine | Reference RAM appliance: actual RAM boot, clean-reboot selection, same-boot handoff to installed graphical Linux, SSH and peripheral service checks. CPU cap and no SSD I/O during the observation window verified. |
 | Ubuntu kernel and systemd, ext4 | Synthetic VM boot, Power event, switch-root and bounded recovery previously passed. Not an iMac hardware test. |
 | Debian 13, Fedora 43, Arch Linux | Native distro toolchains in isolated containers: Rust and Python tests and C helper compilation passed. Not full boot tests on those distributions. |
 | BLS Type #1 / systemd-boot / GRUB BLS | Entry staging and rejection tests passed. Enrollment and native boot remain distribution-specific. |

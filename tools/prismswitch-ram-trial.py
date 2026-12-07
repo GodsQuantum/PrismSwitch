@@ -8,6 +8,7 @@ only a verified, already installed entry for one boot. Never reboots.
 import argparse
 import hashlib
 import importlib.util
+import json
 import os
 from pathlib import Path
 import re
@@ -109,7 +110,7 @@ def clean_shutdown(state, jobs, cmdline, acknowledged):
     return "prismswitch.ram=1" not in cmdline.split() or acknowledged
 
 
-def arm_next(config, image, digest, normal_entry=limine.NORMAL, cachyos_drm_awaiter=None):
+def arm_next(config, image, digest, normal_entry=None, cachyos_drm_awaiter=None):
     if os.getuid() != 0:
         raise ValueError("root required")
     if Path("/etc/initrd-release").exists():
@@ -143,24 +144,51 @@ def arm_next(config, image, digest, normal_entry=limine.NORMAL, cachyos_drm_awai
     print("PRISM_RAM_NEXT_BOOT_ARMED")
 
 
-def check_next(config, image, digest, normal_entry=limine.NORMAL, cachyos_drm_awaiter=None):
+def check_next(config, image, digest, normal_entry=None, cachyos_drm_awaiter=None):
     old = config.read_text()
+    if normal_entry is None:
+        normal_entry, _ = limine.qualified_menu(old, config.parent)
     if transform(old, config.parent, image, digest, auto=True,
                  normal_entry=normal_entry, cachyos_drm_awaiter=cachyos_drm_awaiter) != old:
         raise ValueError("RAM entry no longer matches the qualified native kernel")
     return old
 
+def preflight(config, image, digest, normal_entry=None, cachyos_drm_awaiter=None):
+    """Read-only check for the boot backend reload contract."""
+    if os.getuid() != 0 or Path("/etc/initrd-release").exists():
+        raise ValueError("installed system and root required")
+    if Path("/run/prismswitch/instant-owned.json").exists() or Path("/run/prismswitch/ram-handoff-request").exists():
+        raise ValueError("Instant Monitor owns the hardware")
+    def systemctl(*args):
+        return subprocess.check_output(["systemctl", *args], text=True, timeout=8).strip()
+    if systemctl("show", "-p", "SystemState", "--value") not in ("running", "degraded"):
+        raise ValueError("system is transitioning")
+    if "prismswitch.ram=1" in Path("/proc/cmdline").read_text().split() and systemctl(
+            "show", "-p", "ActiveState", "--value", "prismswitch-ram-postroot-ready.service") != "active":
+        raise ValueError("previous RAM handoff has not been acknowledged")
+    if systemctl("show", "-p", "LoadState", "--value", "prismswitch-instant.service") != "loaded":
+        raise ValueError("disk monitor controller is missing")
+    if not json.loads(Path("/etc/prismswitch/instant.json").read_text()).get("enabled", False):
+        raise ValueError("Instant Monitor is disabled")
+    variables = Path("/sys/firmware/efi/efivars")
+    if not variables.is_dir() or any(variables.glob("LoaderEntryOneShot-*")):
+        raise ValueError("EFI one-shot selection is unavailable or already pending")
+    check_next(config, image, digest, normal_entry, cachyos_drm_awaiter)
+    print("PRISM_RAM_BACKEND_PREFLIGHT_PASS")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--config", type=Path, default=Path("/boot/limine.conf"))
-    p.add_argument("--normal-entry", default=limine.NORMAL,
-                   help="exact qualified native Limine entry path")
+    p.add_argument("--normal-entry", default=None,
+                   help="qualified native entry path; default discovers the matching managed monitor")
     p.add_argument("--cachyos-drm-awaiter", action=argparse.BooleanOptionalAction,
                    default=None, help="apply the qualified CachyOS-only DRM workaround")
     p.add_argument("--image", type=Path)
     p.add_argument("--sha256")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--check-next", action="store_true", help="read-only validation of the qualified RAM boot entry")
+    p.add_argument("--preflight", action="store_true", help="read-only installed-system RAM backend check")
     p.add_argument("--arm-next", action="store_true", help="select verified RAM entry at clean installed-system shutdown")
     p.add_argument("--auto", action="store_true", help="enable verified automatic readiness acknowledgement")
     p.add_argument("--drm", nargs=2, metavar=("PCI", "DRIVER"))
@@ -171,6 +199,11 @@ def main():
         return
     if not a.image or not a.sha256 or not re.fullmatch(r"[a-f0-9]{64}", a.sha256):
         p.error("image and SHA256 required")
+    if a.preflight:
+        if a.check_next or a.arm_next or a.dry_run:
+            p.error("choose a single operation")
+        preflight(a.config, a.image, a.sha256, a.normal_entry, a.cachyos_drm_awaiter)
+        return
     if a.check_next:
         if a.arm_next or a.dry_run or a.drm:
             p.error("choose a single operation")
@@ -184,7 +217,8 @@ def main():
         return
     old = a.config.read_text()
     new = transform(old, a.config.parent, a.image, a.sha256, auto=a.auto,
-                    normal_entry=a.normal_entry, cachyos_drm_awaiter=a.cachyos_drm_awaiter)
+                    normal_entry=a.normal_entry or limine.qualified_menu(old, a.config.parent)[0],
+                    cachyos_drm_awaiter=a.cachyos_drm_awaiter)
     if a.dry_run:
         print(new, end="")
         return

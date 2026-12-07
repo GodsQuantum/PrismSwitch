@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.2 — desktop-independent Ultra Eco restart
+
+- Ctrl+Alt+U requests a clean hardware restart directly through logind, including from a locked session or greeter. No confirmation or desktop-specific API. Shutdown inhibitors remain authoritative; never force a reboot.
+- A qualified RAM boot backend must support a read-only reload/preflight action. The Limine backend discovers the matching native entry, rather than assuming a distribution name.
+- `ultra-eco-check` checks readiness without rebooting or arming firmware.
+- In-place migration of the previously shipped boot unit without altering enabled state or replacing custom backends.
+- Localized EN/FR/ZH banners, real application screenshots, and a live explanation of the three startup choices.
+
 ## 0.5.1 — native defaults and repository cleanup
 
 - Default M/E/U bindings are shared by the controller and graphical settings. The installer activates them when supported hardware and an unclaimed keyd configuration are available, and preserves saved choices.
