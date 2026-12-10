@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Expose the paired physical microphone as a hardware source in desktop device pickers while retaining the network-source flag.
+- Remove the obsolete test label from the qualified Ultra Eco menu entry, preserving legacy migration and boot guards.
+- Add an opt-in native local iMac11,1 speaker profile derived from the same four-channel DSP as DisplayPort, with managed refresh/removal and explicit ALSA channel/format conversions.
+
 ## 0.5.3 — setup from the iMac
 
 - Fresh installations enable native DP audio only when qualified hardware and ALSA utilities are detected. Saved preferences are preserved; a fresh sudo installation records its existing non-root desktop account. Disabling speakers no longer prevents a qualified monitor startup.

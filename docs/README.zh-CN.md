@@ -118,4 +118,6 @@ Eco 保留已安装的操作系统和正在运行的应用。Ultra Eco RAM 是�
 
 iMac11,1 可选用四声道 ALSA 音频校正（`alsa-utils`、`swh-plugins`）；在配置向导中启用 `audio_passthrough` 和 `audio_dsp`。不可用时回退至立体声。实际声学效果仍待验证。通过 SSH 按需共享摄像头及麦克风，参见 [Peripheral sharing](PERIPHERALS.md)。安装不会自动共享外设。
 
+在经过验证的 iMac11,1 / CS4206 上，`sudo prismswitch-local-audio --enable` 可添加使用同一 DSP 的原生 PipeWire/WirePlumber ACP 扬声器配置（立体声输入、四声道硬件输出、48 kHz）。在没有播放音频时重新加载 WirePlumber，或重新登录。保留原生耳机与麦克风配置，并尊重已保存的选择。`sudo prismswitch-local-audio --disable` 可禁用，随后重新加载。无需新增服务，更新时自动刷新受管理的配置。切换到 DisplayPort 时应避免本地音频同时占用设备；耳机实际插拔及声学校准仍需验证。
+
 **命令行配对：** 完成图形化授权准备后，在 iMac 上运行 `prismswitch-pair-source SOURCE_SSH_ALIAS IMAC_SSH_ALIAS`，向受信任的 Linux 信号源安装客户端。摄像头和麦克风随外部显示模式连接或断开，不强制更改默认设备。可用 `--no-camera` 或 `--no-mic` 禁用。参见 [外设文档](PERIPHERALS.md)。

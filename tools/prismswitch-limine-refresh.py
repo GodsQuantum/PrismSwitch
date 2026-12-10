@@ -15,7 +15,9 @@ import tempfile
 NORMAL = "CachyOS/linux-cachyos"
 MONITOR = "PrismSwitch Instant Monitor"
 OLD = "PrismSwitch Instant Monitor (test)"
-RAM_TRIAL = "PrismSwitch Ultra Eco RAM (test)"
+RAM_TRIAL = "PrismSwitch Ultra Eco RAM"
+RAM_LEGACY = "PrismSwitch Ultra Eco RAM (test)"
+RAM_NAMES = (RAM_TRIAL, RAM_LEGACY)
 RAM_MARK = "# PrismSwitch experimental one-shot RAM trial"
 MARK = "### Managed by PrismSwitch Instant Monitor"
 HEAD = re.compile(r"^\s*(/+)(?:\+)?([^\n]+?)\s*$")
@@ -115,8 +117,8 @@ def transform(text, boot, normal=NORMAL, mode="refresh", verify=verified_image):
             ranges.append((start, e))
     # A qualified RAM image is tied to the exact native kernel hash.
     # On a kernel update or disable, remove only our stale test entry.
-    trials = [e for e in table if e[0] == RAM_TRIAL]
-    if len(trials) > 1 or any(e[0].startswith(RAM_TRIAL + "/") for e in table):
+    trials = [e for e in table if e[0] in RAM_NAMES]
+    if len(trials) > 1 or any(e[0].startswith(name + "/") for name in RAM_NAMES for e in table):
         raise ValueError("ambiguous RAM trial entry")
     if trials:
         _, start, b, e = trials[0]
@@ -163,7 +165,7 @@ def qualified_menu(text, boot, verify=verified_image):
     default = defaults[0].group(1).strip()
     hits = []
     for name, _, b, e in entries(text):
-        if name in (MONITOR, OLD, RAM_TRIAL):
+        if name in (MONITOR, OLD, *RAM_NAMES):
             continue
         block = text[b:e]
         if (fields(block, "path") != [monitor[1]]

@@ -22,6 +22,12 @@ fi
 for tool in install sha256sum systemctl loginctl runuser timeout; do
     command -v "$tool" >/dev/null || { echo "Missing dependency: $tool" >&2; exit 1; }
 done
+for f in /etc/alsa/conf.d/95-prismswitch-imac11-1-local.conf /etc/alsa-card-profile/mixer/profile-sets/prismswitch-imac11-1.conf /etc/wireplumber/wireplumber.conf.d/95-prismswitch-imac11-1-local.conf; do
+    if [ -e "$f" ] || [ -L "$f" ]; then
+        command -v python3 >/dev/null || { echo "Python 3 required for the enabled local speaker profile." >&2; exit 1; }
+        break
+    fi
+done
 [ ! -e /etc/initrd-release ] || { echo "Return to the installed Linux system before installing PrismSwitch." >&2; exit 1; }
 if [ -e /run/prismswitch/eco.json ] || [ -e /run/prismswitch/instant-owned.json ]; then
     echo "Restore active PrismSwitch profile first." >&2
@@ -87,6 +93,13 @@ for tool in prismswitch-source prismswitch-share prismswitch-dp-audio prismswitc
     install -D -o root -g root -m 755 "tools/$tool" "/usr/local/share/prismswitch/client/$tool"
 done
 install -D -o root -g root -m 644 assets/audio/imac11-1.conf /usr/local/share/prismswitch/alsa-imac11-1.conf
+install -D -o root -g root -m 755 tools/prismswitch-local-audio /usr/local/bin/prismswitch-local-audio
+for f in /etc/alsa/conf.d/95-prismswitch-imac11-1-local.conf /etc/alsa-card-profile/mixer/profile-sets/prismswitch-imac11-1.conf /etc/wireplumber/wireplumber.conf.d/95-prismswitch-imac11-1-local.conf; do
+    if [ -e "$f" ] || [ -L "$f" ]; then
+        /usr/local/bin/prismswitch-local-audio --refresh-if-enabled
+        break
+    fi
+done
 install -D -o root -g root -m 644 target/release/BUILDINFO /usr/local/share/prismswitch/BUILDINFO
 install -D -o root -g root -m 644 target/release/SHA256SUMS /usr/local/share/prismswitch/SHA256SUMS
 install -d -o root -g root -m 755 /etc/prismswitch

@@ -85,7 +85,7 @@ def stage(text, boot, mode, ram_image=None, ram_sha=None):
             raise ValueError("RAM appliance SHA256 mismatch")
         hashes[ram_image] = ram_sha
         initrds = [ram_image]
-        title = "PrismSwitch Ultra Eco RAM (test)"
+        title = "PrismSwitch Ultra Eco RAM"
         options += (" plymouth.enable=0 rdinit=/init panic=15 rd.systemd.unit=prismswitch-ram.target"
                     " systemd.unit=graphical.target prismswitch.ram=1 prismswitch.ram_trial=1")
     else:

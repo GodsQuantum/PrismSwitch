@@ -50,6 +50,15 @@ class Refresh(unittest.TestCase):
         updated = t.replace("path: boot():/kernel#abc", "path: boot():/new#def", 1)
         self.assertNotIn(refresh.RAM_TRIAL, convert(updated))
         self.assertIn("//linux-cachyos-lts", convert(updated))
+    def test_legacy_ram_entry_removed_when_stale(self):
+        trial = ("/" + refresh.RAM_LEGACY + "\n" + refresh.RAM_MARK
+                 + "\nprotocol: linux\npath: boot():/kernel#abc\n"
+                 "module_path: boot():/ram#abc\ncmdline: prismswitch.ram=1\n")
+        text = convert(BASE, "enable") + trial
+        self.assertIn(refresh.RAM_LEGACY, convert(text))
+        self.assertNotIn(refresh.RAM_LEGACY, convert(text, "disable"))
+        updated = text.replace("path: boot():/kernel#abc", "path: boot():/new#def", 1)
+        self.assertNotIn(refresh.RAM_LEGACY, convert(updated))
     def test_disable_and_preserve_fallback(self):
         t = convert(convert(BASE, "enable"), "disable")
         self.assertIn("default_entry: CachyOS/linux-cachyos\n", t)

@@ -27,7 +27,9 @@ MARK = limine.RAM_MARK
 
 
 def transform(text, boot, image, digest, verify=limine.verified_image, auto=False,
-              normal_entry=limine.NORMAL, cachyos_drm_awaiter=None):
+              normal_entry=limine.NORMAL, cachyos_drm_awaiter=None, title=TRIAL):
+    if title not in limine.RAM_NAMES:
+        raise ValueError("invalid RAM entry title")
     if re.findall(r"(?m)^default_entry:[ \t]*([^\n]+)$", text) != [limine.MONITOR]:
         raise ValueError("disk monitor must remain the default")
     if re.findall(r"(?m)^remember_last_entry:[ \t]*([^\n]+)$", text) != ["no"]:
@@ -63,11 +65,12 @@ def transform(text, boot, image, digest, verify=limine.verified_image, auto=Fals
         cmd += " " + FLAG
     if auto:
         cmd += " prismswitch.ram_auto=1"
-    block = ("\n/" + TRIAL + "\n" + MARK + "\n"
-             "comment: RAM trial; disk monitor remains default\nprotocol: linux\n"
+    comment = "RAM trial" if title == limine.RAM_LEGACY else "RAM monitor"
+    block = ("\n/" + title + "\n" + MARK + "\n"
+             "comment: " + comment + "; disk monitor remains default\nprotocol: linux\n"
              "module_path: " + ref + "\npath: " + kernel + "\ncmdline: " + cmd + "\n")
-    hits = [x for x in table if x[0] == TRIAL]
-    if len(hits) > 1 or any(x[0].startswith(TRIAL + "/") for x in table):
+    hits = [x for x in table if x[0] in limine.RAM_NAMES]
+    if len(hits) > 1 or any(x[0].startswith(name + "/") for name in limine.RAM_NAMES for x in table):
         raise ValueError("ambiguous RAM trial entry")
     if hits:
         _, a, b, e = hits[0]
@@ -136,12 +139,20 @@ def arm_next(config, image, digest, normal_entry=None, cachyos_drm_awaiter=None)
     old = check_next(config, image, digest, normal_entry, cachyos_drm_awaiter)
     if config.read_text() != old:
         raise ValueError("boot config changed concurrently")
+    title = installed_title(old)
     subprocess.run(["bootctl", "--esp-path=" + str(config.parent),
-                    "set-oneshot", TRIAL], check=True, timeout=15)
+                    "set-oneshot", title], check=True, timeout=15)
     entries = list(variables.glob("LoaderEntryOneShot-*"))
-    if len(entries) != 1 or entries[0].read_bytes()[4:].decode("utf-16-le").rstrip(chr(0)) != TRIAL:
+    if len(entries) != 1 or entries[0].read_bytes()[4:].decode("utf-16-le").rstrip(chr(0)) != title:
         raise ValueError("one-shot readback failed")
     print("PRISM_RAM_NEXT_BOOT_ARMED")
+
+
+def installed_title(text):
+    titles = [name for name, *_ in limine.entries(text) if name in limine.RAM_NAMES]
+    if len(titles) != 1:
+        raise ValueError("expected one installed RAM entry")
+    return titles[0]
 
 
 def check_next(config, image, digest, normal_entry=None, cachyos_drm_awaiter=None):
@@ -149,7 +160,8 @@ def check_next(config, image, digest, normal_entry=None, cachyos_drm_awaiter=Non
     if normal_entry is None:
         normal_entry, _ = limine.qualified_menu(old, config.parent)
     if transform(old, config.parent, image, digest, auto=True,
-                 normal_entry=normal_entry, cachyos_drm_awaiter=cachyos_drm_awaiter) != old:
+                 normal_entry=normal_entry, cachyos_drm_awaiter=cachyos_drm_awaiter,
+                 title=installed_title(old)) != old:
         raise ValueError("RAM entry no longer matches the qualified native kernel")
     return old
 

@@ -8,6 +8,13 @@ if [ -e /etc/systemd/system/prismswitch-instant.service ] || [ -e /etc/systemd/s
     echo "Disable and remove the experimental Instant Monitor boot integration before uninstalling." >&2
     exit 1
 fi
+# Refuse an incomplete cleanup before removing the installed controller.
+for f in /etc/alsa/conf.d/95-prismswitch-imac11-1-local.conf /etc/alsa-card-profile/mixer/profile-sets/prismswitch-imac11-1.conf /etc/wireplumber/wireplumber.conf.d/95-prismswitch-imac11-1-local.conf; do
+    if [ -e "$f" ] || [ -L "$f" ]; then
+        /usr/local/bin/prismswitch-local-audio --disable
+        break
+    fi
+done
 if [ "$(systemctl show prismswitch-dp-audio.service -p LoadState --value)" != not-found ]; then
     systemctl stop prismswitch-dp-audio.service
 fi
@@ -28,5 +35,6 @@ done
 rm -f /usr/local/bin/prismswitch /usr/local/libexec/prismswitch/SmcDumpKey /usr/local/share/icons/hicolor/scalable/apps/prismswitch.svg
 rm -f /usr/local/bin/prismswitch-settings /usr/local/share/applications/prismswitch-settings.desktop /usr/local/lib/systemd/system/prismswitch-thermal-check.service
 rm -f /usr/local/libexec/prismswitch/prismswitch-boot-settings.py /usr/local/libexec/prismswitch/prismswitch-limine-refresh.py /usr/local/libexec/prismswitch/prismswitch-ram-trial.py
+rm -f /usr/local/bin/prismswitch-local-audio
 rm -f /usr/local/share/prismswitch/alsa-imac11-1.conf /usr/local/share/prismswitch/BUILDINFO /usr/local/share/prismswitch/SHA256SUMS
 echo "Removed program and its bindings; saved configuration and system packages preserved."

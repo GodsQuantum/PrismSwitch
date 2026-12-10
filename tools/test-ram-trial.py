@@ -45,6 +45,15 @@ class Trial(unittest.TestCase):
         self.assertEqual(t.count("prismswitch.ram_trial=1"), 1)
         self.assertIn("default_entry: PrismSwitch Instant Monitor", t)
         self.assertEqual(t, self.transform(t))
+    def test_legacy_title_migrates_without_changing_guard(self):
+        current = self.transform()
+        legacy = current.replace(m.TRIAL, m.limine.RAM_LEGACY).replace(
+            "comment: RAM monitor;", "comment: RAM trial;")
+        self.assertEqual(current, self.transform(legacy))
+        self.assertNotIn("(test)", current)
+        self.assertIn("prismswitch.ram_trial=1", current)
+        with self.assertRaises(ValueError):
+            self.transform(legacy + current[current.index("/" + m.TRIAL):])
     def test_auto_still_requires_trial_and_disk_fallback(self):
         t = m.transform(BASE, self.boot, self.image, self.digest,
                         verify=lambda _, x:x, auto=True)
@@ -84,6 +93,25 @@ class Trial(unittest.TestCase):
         kernel.write_bytes(b"updated kernel")
         with self.assertRaises(ValueError):
             m.check_next(cfg, self.image, self.digest, normal_entry=m.limine.NORMAL)
+    def test_qualified_legacy_menu_survives_upgrade(self):
+        kernel = self.boot / "kernel"
+        kernel.write_bytes(b"kernel")
+        base = BASE.replace("boot():/kernel", "boot():/kernel#" +
+                            hashlib.blake2b(b"kernel").hexdigest())
+        cfg = self.boot / "limine.conf"
+        current = m.transform(base, self.boot, self.image, self.digest, auto=True)
+        legacy = current.replace("/" + m.TRIAL + "\n", "/" + m.limine.RAM_LEGACY + "\n").replace(
+            "comment: RAM monitor;", "comment: RAM trial;")
+        cfg.write_text(legacy)
+        self.assertEqual(legacy, m.check_next(cfg, self.image, self.digest, normal_entry=m.limine.NORMAL))
+        self.assertEqual(m.limine.RAM_LEGACY, m.installed_title(legacy))
+        self.assertEqual(current, m.transform(legacy, self.boot, self.image, self.digest, auto=True))
+        cfg.write_text(legacy.replace("prismswitch.ram_auto=1", "prismswitch.ram_auto=0"))
+        with self.assertRaises(ValueError):
+            m.check_next(cfg, self.image, self.digest, normal_entry=m.limine.NORMAL)
+        with self.assertRaises(ValueError):
+            m.installed_title(legacy + current[current.index("/" + m.TRIAL):])
+
     def test_automatic_native_entry_discovery_across_distributions(self):
         for name in ("Arch", "Debian", "Ubuntu", "Fedora", "openSUSE"):
             kernel = self.boot / "kernel"

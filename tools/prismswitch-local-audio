@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Manage the opt-in native PipeWire/ACP speaker profile for iMac11,1.
+
+The local route is generated from the existing DP DSP, with explicit ALSA
+route/lfloat conversions (ACP's NO_AUTO_* open flags reject implicit plugs).
+No new audio daemon, service restart, mixer write, or hardware probe.
+"""
+import argparse
+import os
+from pathlib import Path
+import re
+import tempfile
+
+MARK = "# Managed by PrismSwitch local speaker DSP v1\n"
+ASSET = Path("/usr/local/share/prismswitch/alsa-imac11-1.conf")
+ALSA = Path("/etc/alsa/conf.d/95-prismswitch-imac11-1-local.conf")
+PROFILE = Path("/etc/alsa-card-profile/mixer/profile-sets/prismswitch-imac11-1.conf")
+WP = Path("/etc/wireplumber/wireplumber.conf.d/95-prismswitch-imac11-1-local.conf")
+FILES = (ALSA, PROFILE, WP)
+PCI = re.compile(r"[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]")
+NATIVE_PROFILE = Path("/usr/share/alsa-card-profile/mixer/profile-sets/default.conf")
+PLUGINS = ("butterworth_1902.so", "single_para_1203.so", "fast_lookahead_limiter_1913.so")
+
+
+def identify(sys=Path("/sys"), proc=Path("/proc/asound")):
+    if (sys / "class/dmi/id/product_name").read_text().strip() != "iMac11,1":
+        raise ValueError("local speaker DSP is qualified only on iMac11,1")
+    cards = []
+    for card in proc.glob("card[0-9]*"):
+        if not card.is_dir() or not all((card / pcm).is_dir() for pcm in ("pcm0p", "pcm0c", "pcm1c")):
+            continue
+        if not any({"Vendor Id: 0x10134206", "Subsystem Id: 0x106b5100"} <=
+                   set(p.read_text().splitlines()) for p in card.glob("codec#*")):
+            continue
+        pci = (sys / "class/sound" / card.name / "device").resolve(strict=True).name
+        if not PCI.fullmatch(pci):
+            raise ValueError("unexpected CS4206 device path")
+        cards.append(pci)
+    if len(cards) != 1:
+        raise ValueError("expected exactly one qualified CS4206 device")
+    return cards[0]
+
+
+def render(source, pci, native_profile=NATIVE_PROFILE):
+    if not PCI.fullmatch(pci):
+        raise ValueError("invalid PCI identifier")
+    # Keep coefficients, channel assignments and safety limiters identical.
+    # Fail closed if the shape of the canonical graph changes.
+    blocks = re.findall(r"(?ms)^   playback_plugins \{\n.*?^   \}", source)
+    tables = re.findall(r"(?m)^ ttable \{[^\n]+\}$", source)
+    if len(blocks) != 1 or len(tables) != 1:
+        raise ValueError("unrecognized canonical DSP graph")
+    if not all(name in blocks[0] for name in PLUGINS):
+        raise ValueError("canonical DSP dependencies changed")
+    alsa = MARK + """pcm.prismswitch_imac11_1_local {
+ @args [ CARD ]
+ @args.CARD { type string }
+ type route
+ slave {
+  channels 4
+  format S32_LE
+  pcm {
+   type lfloat
+   slave {
+    format FLOAT_LE
+    pcm {
+     type ladspa
+     channels 4
+     path "/usr/lib/ladspa"
+     slave.pcm {
+      type lfloat
+      slave { pcm { type hw card $CARD device 0 } format S32_LE }
+     }
+""" + blocks[0] + """
+    }
+   }
+  }
+ }
+""" + tables[0] + "\n}\n"
+    profile = MARK + f""".include {native_profile}
+
+[Mapping prismswitch-speakers]
+description = iMac Speakers (PrismSwitch DSP)
+device-strings = prismswitch_imac11_1_local:%f
+channel-map = left,right
+paths-output = analog-output-speaker
+priority = 35
+direction = output
+"""
+    # Preserve native profiles (including headphones and digital outputs).
+    # No preferred-profile override: WirePlumber keeps explicit user choices
+    # and applies normal output-route availability when selecting a profile.
+    node = pci.replace(":", "_", 1).replace(":", "_", 1)
+    wp = MARK + f"""monitor.alsa.rules = [
+  {{ matches = [ {{ device.name = "alsa_card.pci-{node}" }} ]
+    actions = {{ update-props = {{
+      api.alsa.use-ucm = false
+      device.profile-set = "prismswitch-imac11-1.conf"
+    }} }} }}
+  {{ matches = [ {{ node.name = "alsa_output.pci-{node}.prismswitch-speakers" }} ]
+    actions = {{ update-props = {{
+      api.alsa.disable-mmap = true
+      audio.rate = 48000
+      audio.format = S32LE
+    }} }} }}
+]
+"""
+    return dict(zip(FILES, (alsa, profile, wp)))
+
+
+def existing(paths):
+    old = {}
+    for p in paths:
+        if p.is_symlink() or (p.exists() and not p.is_file()):
+            raise ValueError(f"refusing unmanaged path: {p}")
+        if p.exists():
+            data = p.read_text()
+            if not data.startswith(MARK) or p.stat().st_uid != 0:
+                raise ValueError(f"refusing unmanaged file: {p}")
+            old[p] = data
+    return old
+
+
+def atomic(p, data):
+    if data is None:
+        p.unlink(missing_ok=True)
+        return
+    p.parent.mkdir(parents=True, exist_ok=True)
+    name = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", dir=p.parent, prefix=".prismswitch-", delete=False) as f:
+            name = Path(f.name)
+            os.fchmod(f.fileno(), 0o644)
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(name, p)
+    finally:
+        if name is not None:
+            name.unlink(missing_ok=True)
+
+
+def apply(old, new):
+    # Publish ALSA PCM + profile before the WirePlumber rule. Remove in reverse.
+    changed = []
+    try:
+        order = FILES if new else reversed(FILES)
+        for p in order:
+            if old.get(p) != new.get(p):
+                atomic(p, new.get(p))
+                changed.append(p)
+    except BaseException:
+        for p in reversed(changed):
+            atomic(p, old.get(p))
+        raise
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    modes = parser.add_mutually_exclusive_group(required=True)
+    for name in ("enable", "disable", "refresh-if-enabled", "check"):
+        modes.add_argument("--" + name, action="store_true")
+    args = parser.parse_args()
+    if not args.check and os.geteuid() != 0:
+        parser.error("run as root")
+    if Path("/etc/initrd-release").exists():
+        parser.error("return to the installed system")
+    try:
+        old = existing(FILES)
+        if args.disable:
+            apply(old, {})
+            print("Local speaker DSP disabled; reload WirePlumber at a safe time.")
+            return
+        if args.refresh_if_enabled and not old:
+            return
+        if args.refresh_if_enabled and len(old) != len(FILES):
+            raise ValueError("incomplete existing integration; use --enable or --disable explicitly")
+        if not NATIVE_PROFILE.is_file() or not Path("/usr/share/wireplumber/wireplumber.conf").is_file():
+            raise ValueError("native PipeWire ACP/WirePlumber profile support is missing")
+        if not all((Path("/usr/lib/ladspa") / p).is_file() for p in PLUGINS):
+            raise ValueError("install the distribution's SWH LADSPA plugins first")
+        new = render(ASSET.read_text(), identify())
+        if args.check:
+            if old != new:
+                raise ValueError("local speaker profile does not match the canonical DSP")
+            print("PRISMSWITCH_LOCAL_DSP_CONFIG_PASS")
+            return
+        apply(old, new)
+        print("Local speaker DSP enabled; reload WirePlumber at a safe time.")
+    except (OSError, ValueError) as e:
+        parser.exit(1, f"PrismSwitch local audio: {e}\n")
+
+
+if __name__ == "__main__":
+    main()

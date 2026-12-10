@@ -50,8 +50,11 @@ if [[ $kind == mic ]]; then
     source=$(pactl -s "unix:$D/pulse" get-default-source)
     [[ -n $source && $source != *.monitor ]] || { echo 'Select a real microphone on the iMac first.' >&2; exit 1; }
     name="prismswitch_mic_${host//[^a-zA-Z0-9_]/_}"
-    module=$(pactl load-module module-tunnel-source "server=unix:$D/pulse" "source=$source" "source_name=$name" "source_properties=\"node.description='Microphone iMac ($host)' device.description='Microphone iMac ($host)' priority.session=100\"" rate=48000 channels=2 latency_msec=80)
-    # WirePlumber ranks the shared source below physical microphones. A saved
+    module=$(pactl load-module module-tunnel-source "server=unix:$D/pulse" "source=$source" "source_name=$name" "source_properties=\"node.description='Microphone iMac ($host)' device.description='Microphone iMac ($host)' priority.session=100 node.virtual=false\"" rate=48000 channels=2 latency_msec=80)
+    # This tunnel exposes a real remote microphone, not a software effect.
+    # node.virtual=false gives it the PulseAudio HARDWARE flag required by
+    # desktop device pickers; node.network remains true.
+    # WirePlumber ranks the shared source below local physical microphones. A saved
     # explicit user preference is respected rather than overwritten on reconnect.
     echo "Microphone available: $name (select in your application)."
 else
